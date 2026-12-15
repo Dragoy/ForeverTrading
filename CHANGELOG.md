@@ -1,41 +1,31 @@
 # ForeverTrading
 
-## v1.1.5
+## v1.1.6
 
 **New**
-- **Sorting**: click a column's title to sort the list by it, again for the other way round, a third time for the list's own order (undercut auctions first and so on). Now on the Sell page too (your bags and your auctions) and in the craft queue; **by type** in the Item column puts the auction house's categories under headings. The choice is kept between sessions. Thanks: kernelplv (#3).
-- **Calculator**: the button in the header, or `/ft calc`. Money sums as you write them: `12g 50s * 20 - 15%`, `1,204g`, `5k g`, `12 gold 50 silver` (Russian units too). Shift+click an item (bags, the auction house, chat links, ForeverTrading's lists) or Alt+click it in ForeverTrading: its price - the lowest lot, the median, the fair price or what a vendor pays. Under the result: what is left after the auction house's cut. Enter or `=` keeps it in the history; a click on a line of the history puts it back. The input is three lines tall and scrolls.
-- **The auction house cut in Settings** (Prices): 5% at your faction's auction house, 15% at Blackwater, or numbers of your own. It is no longer learned from sale letters - that made Blackwater's sales count at 5%. `/ft cut` shows the cuts and the deposits. Thanks: nabokov93 (#2).
-- **Two prices at each auction house**: item tooltips show your faction's auction house and Blackwater, each with its lowest lot and its median - what it sold for there in the last 14 days, or its day lows of the last week.
-- **Honest deals between the houses** (Signals > Deals > Between houses): both prices shown and the deal counts on the lower one, only where the item really sells or holds its price - no more 999g lots nobody buys - with the deposit of the house it is sold at. Resale deals cover a lost deposit too. Thanks: nabokov93 (#2).
-- **Several at once**: on the Sell page identical items that don't stack are one row with how many you have - post several at once, each its own auction.
-- **TradeSkillMaster** as a price source (Settings > Sources, off by default): the prices TSM's desktop app downloads go into the history at each login, and while an item's own history is short TSM's market value and the region's sales stand in. Thanks: Dragoy (PR #1).
-- **Price history in the exchange** (Settings > Exchange > Price history too, off by default): someone who hasn't seen the market gets the closing prices of the last 3 days along with the exchange - signals and resale deals work at once. Both sides need 1.1.5.
-- **Settings > Thanks**: nabokov93, kernelplv, Dragoy (GitHub); special thanks to Tyoma (YouTube).
+- **Waylaid crates**: in a waylaid crate's tooltip each set is coloured by what it costs - green the cheapest, orange up to a quarter dearer, red the rest, grey when the item or its price isn't known - with the cost of the set after it: the cheapest way to get it (the auction house up its order book, a vendor or your own craft). The sets are read from the crate's own text in every language of the game - all 30 crates of WoW Forever checked in English, Russian, German, French, both Spanish, Portuguese, Korean and both Chinese, translation slips included. Settings > General turns it off (on by default).
+- **Signals on items in bags and bank** (Settings > General, off by default): a small round badge in the corner of each item that can go to the auction house - the Selling page's signal. A gold coin on green - sell, a pause sign on amber - hold, a silver coin on grey - fair. In the bags, the combined backpack and the bank. Thanks: kernelplv (#7).
+- **Ammo in the search**: Containers > Ammo - quivers and ammo pouches have their own subcategory. Thanks: kernelplv (#5).
+- **Settings > Thanks**: kernelplv is among the special thanks now.
 
 **Changes**
-- Mastercraft is off by default (Settings > Sources); if it was on for you, it stays on.
-- What's new and the tour show the new things.
+- What's new shows the new things; `/ft news 1.1.5` shows an earlier version's.
 
 **Fixes**
-- With TradeSkillMaster installed a click on an item in ForeverTrading opens it (TSM took it into its own search), and "Open ForeverTrading instead of the auction house window" hides TSM's window too (it stayed over ForeverTrading).
-- What's new: the text no longer runs over the next lines when the window is moved.
+- The reagent bag is counted (the Selling page, the portfolio), and the bank with every tab you have bought. Thanks: kernelplv (#4).
+- The calculator's price row no longer runs past its window in the classic style.
+- Settings > Thanks: no extra gap under the title.
 
 **Новое**
-- **Сортировка**: щелчок по заголовку колонки сортирует список, ещё один — в обратную сторону, третий возвращает обычный порядок (перебитые лоты первыми и т. п.). Теперь и на «Продаже» (сумки и ваши лоты), и в очереди крафта; **по типу** в колонке «Предмет» — категории аукциона под заголовками. Выбор запоминается. Спасибо: kernelplv (#3).
-- **Калькулятор**: кнопка в шапке или `/ft calc`. Расчёты в деньгах так, как вы их пишете: `12з 50с * 20 - 15%`, `1,204з`, `5к з`, `12 зол 50 сер`. Shift+клик по предмету (сумки, аукцион, ссылки в чате, списки ForeverTrading) или Alt+клик в ForeverTrading — его цена: минимальный лот, медиана, справедливая или у торговца. Под результатом — что останется после комиссии аукциона. Enter или `=` сохраняет результат в историю, щелчок по строке истории возвращает его. Строка ввода — на три строки, с прокруткой.
-- **Комиссия аукциона в настройках** («Цены»): 5% у аукциона фракции, 15% у Черноводья или свои цифры. Больше не берётся из писем о продажах — из-за этого продажи у Черноводья считались с 5%. `/ft cut` показывает комиссии и залоги. Спасибо: nabokov93 (#2).
-- **Две цены на каждом аукционе**: в подсказке предмета — аукцион фракции и Черноводье, у каждого минимальный лот и медиана: цены продаж там за последние 14 дней или дневные минимумы за неделю.
-- **Честные сделки между аукционами** («Сигналы > Сделки > Между аукционами»): видны обе цены, сделка считается по меньшей и только там, где товар правда продаётся или держит цену, — без лотов по 999з, которые никто не покупает, — и с залогом аукциона, где продаёте. Сделки на перепродажу тоже покрывают пропавший залог. Спасибо: nabokov93 (#2).
-- **Сразу несколько**: на «Продаже» одинаковые нестакающиеся вещи — одна строка с количеством; можно выставить сразу несколько, каждую отдельным лотом.
-- **TradeSkillMaster** как источник цен («Настройки > Источники данных», по умолчанию выключено): цены, которые скачивает приложение TSM, при каждом входе попадают в историю, а пока своей истории у предмета мало, в ход идут рыночная цена TSM и продажи по региону. Спасибо: Dragoy (PR #1).
-- **История цен в обмене** («Настройки > Обмен > Также историю цен», по умолчанию выключено): тот, кто ещё не видел рынок, получает при обмене цены закрытия за 3 дня — сигналы и перепродажа работают сразу. Нужен 1.1.5 у обоих.
-- **«Настройки > Благодарность»**: nabokov93, kernelplv, Dragoy (GitHub); отдельная благодарность — Tyoma (YouTube).
+- **Перехваченные ящики**: в подсказке перехваченного ящика каждый набор окрашен по цене — зелёный самый дешёвый, оранжевый дороже не больше чем на четверть, красный остальные, серый — если предмет или его цена неизвестны, — а после набора его стоимость: самый дешёвый способ его собрать (аукцион с учётом стакана, торговец или свой крафт). Наборы читаются из текста самого ящика на любом языке игры — все 30 ящиков WoW Forever проверены на английском, русском, немецком, французском, обоих испанских, португальском, корейском и обоих китайских, с учётом неточностей перевода. Отключается в «Настройки > Общие» (по умолчанию включено).
+- **Сигналы на предметах в сумках и банке** («Настройки > Общие», по умолчанию выключено): маленький круглый значок в углу каждого предмета, который можно выставить на аукцион, — сигнал со страницы «Продажа». Золотая монета на зелёном — продавать, пауза на янтарном — держать, серебряная монета на сером — норма. В сумках, общем рюкзаке и банке. Спасибо: kernelplv (#7).
+- **Боеприпасы в поиске**: «Сумки > Боеприпасы» — у колчанов и патронташей своя подкатегория. Спасибо: kernelplv (#5).
+- **«Настройки > Благодарность»**: kernelplv теперь в отдельных благодарностях.
 
 **Изменения**
-- Mastercraft по умолчанию выключен («Настройки > Источники данных»); если у вас он был включён, он останется включённым.
-- «Что нового» и обучение показывают новинки.
+- «Что нового» показывает новинки; `/ft news 1.1.5` — что было нового в прошлой версии.
 
 **Исправления**
-- С установленным TradeSkillMaster щелчок по предмету в ForeverTrading открывает его (раньше его забирал поиск TSM), а «Открывать ForeverTrading вместо окна аукциона» прячет и окно TSM (оно оставалось поверх ForeverTrading).
-- «Что нового»: текст больше не наезжает на соседние строки, если сдвинуть окно.
+- Учитывается сумка реагентов («Продажа», портфель), а банк — со всеми купленными вкладками. Спасибо: kernelplv (#4).
+- Ряд цен калькулятора больше не вылезает за окно в классическом стиле.
+- «Настройки > Благодарность»: нет лишнего отступа под заголовком.

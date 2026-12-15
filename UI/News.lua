@@ -17,6 +17,18 @@ end
 -- start, after the files are read (a table made with them would keep the English)
 local function News()
     local list = {
+        ["v1.1.6"] = {
+            { L["Waylaid crates"], L["A waylaid crate's tooltip colours each set by its cost - green the cheapest, orange a little dearer, red the rest - with the cost after it, in every language of the game. Settings > General turns it off."],
+                function() FT.Show("settings") end },
+            { L["Signals on your items"], L["Settings > General > Signals on items in bags and bank: a round badge on each item that can go to the auction house - sell, hold or fair. Off by default."]
+                .. Thanks("kernelplv (git)"),
+                function() FT.Show("settings") end },
+            { L["The reagent bag, the bank, ammo"], L["Selling counts the reagent bag and every bank tab; the search has Containers > Ammo (quivers and ammo pouches)."]
+                .. Thanks("kernelplv (git)"),
+                function() FT.Show("sell"); FT.Tabs.sell.SetView("bags") end },
+            { L["Fixes"], L["The calculator's price row fits its window in the classic style; Settings > Thanks has no gap under its title."],
+                nil },
+        },
         ["v1.1.5"] = {
             { L["Sorting"], L["Click a column's title to sort the list by it, again for the other way. In the Item column \"by type\" puts the auction house's categories under headings. Kept between sessions."]
                 .. Thanks("kernelplv (git)"),
@@ -191,15 +203,18 @@ function N.Hide()
 end
 
 -- the window for this version (nothing new for it: nothing shown)
-function N.Show()
-    local list = ListFor(FT.VERSION_TEXT)
+-- this version's news, or another's ("1.1.5" or "v1.1.5": /ft news 1.1.5)
+function N.Show(version)
+    local v = FT.VERSION_TEXT
+    if type(version) == "string" and version:match("^[vV]?%d") then v = "v" .. (version:gsub("^[vV]", "")) end
+    local list = ListFor(v)
     if not list then
-        FT.Print(string.format(L["Nothing new written for %s."], FT.VERSION_TEXT))
+        FT.Print(string.format(L["Nothing new written for %s."], v))
         return
     end
     if not win then Build() end
     win:SetWidth(WIDTH)
-    win.title:SetText(string.format(L["What's new in ForeverTrading %s"], FT.VERSION_TEXT))
+    win.title:SetText(string.format(L["What's new in ForeverTrading %s"], v))
     for i, item in ipairs(list) do
         local r = Row(i)
         r.title:SetText(item[1])

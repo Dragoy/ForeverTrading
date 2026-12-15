@@ -197,9 +197,10 @@ RecipeCost = function(r, depth, visiting)
     return total, complete, parts, missing
 end
 
-function C.UnitCost(itemID)
+-- qty (optional): the price of that many - up the order book when it's fresh (a waylaid crate wants 12 at once)
+function C.UnitCost(itemID, qty)
     if not recipes then Build() end
-    return UnitCost(itemID, 0, {})
+    return UnitCost(itemID, 0, {}, qty)
 end
 
 local function Cut()

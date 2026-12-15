@@ -123,8 +123,8 @@ end
 -- Thanks: { name, where the name is from - git: GitHub, curse: CurseForge, YT: YouTube... }
 function FT.Credits()
     return {
-        people = { { "nabokov93", "git" }, { "kernelplv", "git" }, { "Dragoy", "git" } },
-        special = { { "Tyoma", "YT" } },
+        people = { { "nabokov93", "git" }, { "Dragoy", "git" } },
+        special = { { "Tyoma", "YT" }, { "kernelplv", "git" } },
     }
 end
 
@@ -148,7 +148,7 @@ function T.Build(p)
     local right = CreateFrame("Frame", nil, content)
 
     -- general
-    local g = Section(left, L["General"], 9)
+    local g = Section(left, L["General"], 11)
     Choice(g, "lang", L["Language"], { { "auto", L["Game language"] }, { "ru", "Русский" }, { "en", "English" } },
         L["Takes effect after /reload."], function()
             FT.AskReload(L["The new language shows after the interface reloads. Reload now?"])
@@ -172,6 +172,10 @@ function T.Build(p)
     Check(g, "replaceAH", L["Open ForeverTrading instead of the auction house window"],
         L["Talking to an auctioneer opens ForeverTrading; the game's window stays open behind it, unseen. The \"AH: online\" pill in the header brings it back for buying and selling (and Auctionator). Walking away: the terminal goes offline with the last known prices."])
     Check(g, "tooltip", L["Lines in item tooltips"], L["Price change, RSI, the signal and the craft profit of the item."])
+    Check(g, "bagSignals", L["Signals on items in bags and bank"],
+        L["A small round badge in the corner of each item in your bags and bank that can go to the auction house: the Selling page's signal. A gold coin on green - sell (the price is high now), a pause sign on amber - hold (the price is low: better wait), a silver coin on grey - fair (near its average). No badge on bound items, nor while an item's price history is too short."])
+    Check(g, "crateColors", L["Waylaid crates: each set's colour and cost"],
+        L["In a waylaid crate's tooltip each set is coloured by what it costs - green the cheapest, orange up to a quarter dearer, red the rest, grey not known - with its cost after it: the cheapest way to get it (the auction house, a vendor or your craft)."])
     Check(g, "versionCheck", L["Tell me about new versions"],
         L["ForeverTrading users in your guild and group tell each other which version they have (a hidden addon message): a newer one shows in chat and in the status bar."])
 
@@ -356,9 +360,10 @@ function T.Build(p)
     th.lines = { Wrapped("text", Names(credits.people)), Wrapped("muted", L["Special thanks"]),
         Wrapped("text", Names(credits.special)) }
     -- one under another at the column's width (given each its own: a long list wraps, and its height is known at
-    -- once); the section as tall as they are
+    -- once); the section as tall as they are. The names right under the section's title, as the special ones under
+    -- their heading (4 apart); 12 between the two groups.
     function th:Fit(width)
-        local y = -40
+        local y = -12 - math.ceil(self.title:GetStringHeight()) - 4
         for i, fs in ipairs(self.lines) do
             fs:SetWidth(math.max(40, width - 28))
             fs:ClearAllPoints()

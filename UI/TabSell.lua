@@ -47,11 +47,11 @@ local function Rows()
     local out, sum = {}, 0
     local search = state.search ~= "" and FT.Fold(state.search) or nil
     for _, e in ipairs(entries) do
-        local price, _, _, _, gone = FT.Price(e.id)
+        local price = FT.Price(e.id)
         e.price = price
         e.value = price and price * e.count or nil
-        e.signal, e.strength = FT.An.SellSignal(FT.An.Stats(e.id))
-        if gone then e.signal = "NODATA" end
+        -- the same signal as the marks on the items in your bags (UI/Extras.lua)
+        e.signal, e.strength = FT.An.HoldingSignal(e.id)
         if e.value then sum = sum + e.value end
         local name = FT.Name(e.id)
         if not search or (name and FT.Fold(name):find(search, 1, true)) then out[#out + 1] = e end

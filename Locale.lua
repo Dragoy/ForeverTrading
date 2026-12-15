@@ -60,6 +60,7 @@ ru["Armor"] = "Доспехи"
 ru["Weapons"] = "Оружие"
 ru["Miscellaneous"] = "Разное"
 ru["Containers"] = "Сумки"
+ru["Ammo"] = "Боеприпасы"
 ru["Other"] = "Другое"
 
 -- time and numbers
@@ -328,6 +329,8 @@ ru["Button on the auction house"] = "Кнопка на окне аукциона
 ru["Opens ForeverTrading next to the auction house window."] = "Открывает ForeverTrading рядом с окном аукциона."
 ru["Lines in item tooltips"] = "Строки в подсказках предметов"
 ru["Price change, RSI, the signal and the craft profit of the item."] = "Изменение цены, RSI, сигнал и прибыль крафта предмета."
+ru["Signals on items in bags and bank"] = "Сигналы на предметах в сумках и банке"
+ru["A small round badge in the corner of each item in your bags and bank that can go to the auction house: the Selling page's signal. A gold coin on green - sell (the price is high now), a pause sign on amber - hold (the price is low: better wait), a silver coin on grey - fair (near its average). No badge on bound items, nor while an item's price history is too short."] = "Маленький круглый значок в углу каждого предмета в сумках и банке, который можно выставить на аукцион: сигнал со страницы «Продажа». Золотая монета на зелёном — продавать (цена сейчас высокая), пауза на янтарном — держать (цена низкая: лучше подождать), серебряная монета на сером — норма (около средней). На привязанных предметах и пока история цен предмета слишком короткая, значка нет."
 ru["Prices"] = "Цены"
 ru["Count materials you can craft cheaper at their craft cost"] = "Считать материалы по себестоимости, если скрафтить дешевле"
 ru["Bars from ore, cloth bolts from cloth...: when one of your characters knows the recipe and it costs less than buying."] =
@@ -1322,5 +1325,21 @@ ru["Click a column's title: the list sorted by it; again: the other way round; a
 ru["Thanks"] = "Благодарность"
 ru["Special thanks"] = "Отдельные благодарности"
 ru["Thanks: %s"] = "Спасибо: %s"
+
+-- v1.1.6: waylaid crates (Settings), What's new
+ru["Waylaid crates: each set's colour and cost"] = "Перехваченные ящики: цвет и цена наборов"
+ru["In a waylaid crate's tooltip each set is coloured by what it costs - green the cheapest, orange up to a quarter dearer, red the rest, grey not known - with its cost after it: the cheapest way to get it (the auction house, a vendor or your craft)."] =
+    "В подсказке перехваченного ящика каждый набор окрашен по цене: зелёный — самый дешёвый, оранжевый — дороже не больше чем на четверть, красный — остальные, серый — неизвестно. После набора — его стоимость: самый дешёвый способ его собрать (аукцион, торговец или свой крафт)."
+ru["Waylaid crates"] = "Перехваченные ящики"
+ru["A waylaid crate's tooltip colours each set by its cost - green the cheapest, orange a little dearer, red the rest - with the cost after it, in every language of the game. Settings > General turns it off."] =
+    "В подсказке перехваченного ящика каждый набор окрашен по цене: зелёный — самый дешёвый, оранжевый — чуть дороже, красный — остальные; после набора — его стоимость. На любом языке игры. Отключается в «Настройки > Общие»."
+ru["Signals on your items"] = "Сигналы на ваших предметах"
+ru["Settings > General > Signals on items in bags and bank: a round badge on each item that can go to the auction house - sell, hold or fair. Off by default."] =
+    "«Настройки > Общие > Сигналы на предметах в сумках и банке»: круглый значок на каждом предмете, который можно выставить на аукцион, — продавать, держать или норма. По умолчанию выключено."
+ru["The reagent bag, the bank, ammo"] = "Сумка реагентов, банк, боеприпасы"
+ru["Selling counts the reagent bag and every bank tab; the search has Containers > Ammo (quivers and ammo pouches)."] =
+    "«Продажа» учитывает сумку реагентов и все вкладки банка; в поиске есть «Сумки > Боеприпасы» (колчаны и патронташи)."
+ru["The calculator's price row fits its window in the classic style; Settings > Thanks has no gap under its title."] =
+    "Ряд цен в калькуляторе больше не вылезает за окно в классическом стиле; в «Настройки > Благодарность» нет лишнего отступа под заголовком."
 ru["Settings > Sources > TradeSkillMaster (off by default): the prices TSM's desktop app downloads go into the history at each login, and while an item's own history is short TSM's market value and the region's sales stand in."] =
     "«Настройки > Источники данных > TradeSkillMaster» (по умолчанию выключено): цены, которые скачивает приложение TSM, при каждом входе попадают в историю, а пока своей истории у предмета мало — в ход идут рыночная цена TSM и продажи по региону."

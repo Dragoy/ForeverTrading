@@ -509,6 +509,15 @@ function An.SellSignal(s)
     return "FAIR", 1, L["Price near its average"]
 end
 
+-- for an item you have (the Selling page's list, the marks on items in your bags and bank): its sell signal - no
+-- data when it isn't listed any more
+function An.HoldingSignal(itemID)
+    local signal, strength, reason = An.SellSignal(An.Stats(itemID))
+    local _, _, _, _, gone = FT.Price(itemID)
+    if gone then signal = "NODATA" end
+    return signal, strength, reason
+end
+
 -- for a material you need: buy now?
 function An.BuySignal(s)
     if not Enough(s) then return "NODATA", 0, L["Not enough price history yet"] end

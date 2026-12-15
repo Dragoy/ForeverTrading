@@ -330,18 +330,39 @@ local function MyInv()
     return inv
 end
 
+-- The bags you carry: the backpack, the bags and the reagent bag (WoW Forever: 0-4 and 5; a client without a
+-- reagent bag: 0-4)
 local function BagList()
     local out = {}
-    for b = 0, (NUM_BAG_SLOTS or 4) do out[#out + 1] = b end
+    local last = NUM_BAG_SLOTS or 4
+    for b = 0, last do out[#out + 1] = b end
+    local reagent = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+    if type(reagent) == "number" and reagent > last then out[#out + 1] = reagent end
     return out
 end
+FT.BagIDs = BagList
 
+-- The character's bank. WoW Forever keeps it in tabs, each a bag of its own (6-14: after the reagent bag - and its
+-- -1 is the keyring, not the bank); a client without bank tabs: the bank's own slots and its bags after yours.
 local function BankList()
-    local out = { BANK_CONTAINER or -1 }
-    local first = (NUM_BAG_SLOTS or 4) + 1
+    local kind = Enum and Enum.BankType and Enum.BankType.Character
+    if C_Bank and C_Bank.FetchPurchasedBankTabIDs and kind then
+        local ok, ids = pcall(C_Bank.FetchPurchasedBankTabIDs, kind)
+        local out = {}
+        if ok and type(ids) == "table" then
+            for _, id in ipairs(ids) do
+                if type(id) == "number" then out[#out + 1] = id end
+            end
+        end
+        if #out > 0 then return out end
+    end
+    local out = {}
+    if BANK_CONTAINER then out[#out + 1] = BANK_CONTAINER end
+    local first = (ITEM_INVENTORY_BANK_BAG_OFFSET or NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) + 1
     for b = first, first + (NUM_BANKBAGSLOTS or 6) - 1 do out[#out + 1] = b end
     return out
 end
+FT.BankIDs = BankList
 
 -- What this character carries that the auction house could take (not bound): stackable goods one entry per
 -- item (all its stacks together), everything else one entry per bag slot.

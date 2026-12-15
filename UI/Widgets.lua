@@ -88,20 +88,19 @@ function UI.Button(parent, text, w, h, style, onClick)
 end
 
 -- a row of buttons where one is chosen: options = { { value, label }, ... }
-function UI.Segmented(parent, options, onChange, h)
+-- width (optional): the row exactly that wide - the buttons share what their texts leave over; texts too wide for it
+-- (the game's own, wider font in the classic style) get less room round them, then smaller letters (down to 8)
+function UI.Segmented(parent, options, onChange, h, width)
     h = h or 22
     local f = CreateFrame("Frame", nil, parent)
     UI.Fill(f, "bg2")
     UI.Border(f, "line")
     f.buttons = {}
-    local x = 2
     for i, opt in ipairs(options) do
         local b = UI.Button(f, opt[2], 10, h - 4, "ghost")
         b.style = { bg = "bg3", bgA = 0, hover = "bg3", hoverA = 0.6, text = "muted", hoverText = "text",
             activeBg = "bg3", activeText = "accent" }
         b:FitText(18)
-        b:SetPoint("LEFT", x, 0)
-        x = x + b:GetWidth() + 2
         b.value = opt[1]
         b.onClick = function()
             f:SetValue(opt[1])
@@ -109,7 +108,34 @@ function UI.Segmented(parent, options, onChange, h)
         end
         f.buttons[i] = b
     end
-    f:SetSize(x, h)
+    local function Natural()
+        local x = 2
+        for _, b in ipairs(f.buttons) do x = x + b:GetWidth() + 2 end
+        return x
+    end
+    if width then
+        local pad, size = 18, 12
+        while Natural() > width and (pad > 10 or size > 8) do
+            if pad > 10 then pad = pad - 4 else size = size - 1 end
+            for _, b in ipairs(f.buttons) do
+                local font, _, flags = b.label:GetFont()
+                b.label:SetFont(font or UI.FONT, size, flags or "")
+                b:FitText(pad)
+            end
+        end
+        local spare, n = width - Natural(), #f.buttons
+        if spare > 0 and n > 0 then
+            for i, b in ipairs(f.buttons) do
+                b:SetWidth(b:GetWidth() + math.floor(spare / n) + ((i <= spare % n) and 1 or 0))
+            end
+        end
+    end
+    local x = 2
+    for _, b in ipairs(f.buttons) do
+        b:SetPoint("LEFT", x, 0)
+        x = x + b:GetWidth() + 2
+    end
+    f:SetSize(width or x, h)
     function f:SetValue(v)
         self.value = v
         for _, b in ipairs(self.buttons) do b:SetActive(b.value == v) end

@@ -137,9 +137,11 @@ local function Filtered()
             ok = r.ch1 ~= nil and r.ch1 < -0.001
         end
         if ok and state.cls ~= "all" then
-            if state.cls == "other" then ok = not KNOWN[r.cls] else ok = r.cls == state.cls end
+            -- by the filter's categories: quivers are containers there (Core.lua: FT.ItemCategory)
+            local cat, csub = FT.ItemCategory(r.cls, r.sub)
+            if state.cls == "other" then ok = not KNOWN[cat] else ok = cat == state.cls end
+            if ok and state.sub ~= "all" then ok = csub == state.sub end
         end
-        if ok and state.sub ~= "all" then ok = r.sub == state.sub end
         if ok and filtersOn then ok = PassFilters(r.id) end
         if ok and matches then ok = matches(r.id) end
         if ok then out[#out + 1] = r end
@@ -253,12 +255,12 @@ local function UpdateSubs()
     if real then
         local counts = {}
         for _, r in ipairs(FT.Market.Rows() or {}) do
-            if r.cls == state.cls and r.sub then counts[r.sub] = (counts[r.sub] or 0) + 1 end
+            local cat, csub = FT.ItemCategory(r.cls, r.sub)
+            if cat == state.cls and csub then counts[csub] = (counts[csub] or 0) + 1 end
         end
         local subs = {}
         for sub, n in pairs(counts) do
-            local name = GetSubClassInfo and GetSubClassInfo(state.cls, sub)
-            subs[#subs + 1] = { sub, (name and name ~= "") and name or ("#" .. sub), n }
+            subs[#subs + 1] = { sub, FT.SubcategoryName(state.cls, sub), n }
         end
         table.sort(subs, function(a, b) return a[2] < b[2] end)
         for _, s in ipairs(subs) do opts[#opts + 1] = { s[1], s[2] .. FT.C("dim", "  " .. FT.Num(s[3])) } end

@@ -4,7 +4,7 @@ local L = FT.L
 
 -- The version being released: a copy straight from the repository (not packaged) has no version in its TOC yet
 -- (the packager puts the tag there) and shows this one. Set it with every release.
-local RELEASE = "v1.1.4"
+local RELEASE = "v1.1.6"
 local GetMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 FT.VERSION = (GetMeta and GetMeta(ADDON, "Version")) or RELEASE
 if FT.VERSION == "" or FT.VERSION:find("@", 1, true) then FT.VERSION = RELEASE end
@@ -148,6 +148,8 @@ FT.DEFAULTS = {
     buyBelow = 15,          -- percent below the average price -> BUY
     avgDays = 14,           -- days in the average price
     tooltip = true,
+    bagSignals = false,     -- the Selling page's signal as a mark on the items in your bags and bank (Settings: off)
+    crateColors = true,     -- waylaid crates: each set in the tooltip coloured by its cost, the cost after it
     versionCheck = true,    -- tell guild and group which version we have, hear about newer ones
     minimap = true,
     minimapAngle = 205,
@@ -632,6 +634,27 @@ function FT.ItemClassName(classID)
     return (name and name ~= "") and name or L[CLASS_FALLBACK[classID] or "Other"]
 end
 
+-- A category of the Market's filter holds another class too, as the auction house has it: quivers and ammo pouches
+-- (class 11) are containers, under Ammo (Containers > Ammo > Quiver, Ammo pouch)
+FT.AMMO = "ammo"
+local CATEGORY_OF = { [11] = 1 }
+
+-- an item's place in the Market's filter: its category (a class) and its subcategory (its subclass, or FT.AMMO)
+function FT.ItemCategory(cls, sub)
+    if cls and CATEGORY_OF[cls] then return CATEGORY_OF[cls], FT.AMMO end
+    return cls, sub
+end
+
+-- a subcategory's name: the subclass's, or the auction house's own "Ammo"
+function FT.SubcategoryName(cls, sub)
+    if sub == FT.AMMO then
+        local s = AUCTION_SUBCATEGORY_AMMO_CONTAINER
+        return (type(s) == "string" and s ~= "") and s or L["Ammo"]
+    end
+    local name = sub and GetSubClassInfo and GetSubClassInfo(cls, sub)
+    return (name and name ~= "") and name or ("#" .. tostring(sub))
+end
+
 -- an item's type for people: "Trade goods: Cloth" (the class alone when its subclass says no more)
 function FT.ItemTypeText(itemID)
     local cls, sub = FT.ItemClass(itemID)
@@ -649,11 +672,14 @@ function FT.ItemTypeID(itemID)
     return cls * 1000 + (sub or 0)
 end
 
--- a key to sort items by type: the class (in the order above), the subclass, then the name (nil: no item)
+-- a key to sort items by type: the class (in the order above), the subclass, then the name (nil: no item); a class
+-- in another's category (quivers) after that category's own subclasses
 function FT.ItemTypeKey(itemID)
     if not itemID then return nil end
     local cls, sub = FT.ItemClass(itemID)
-    local rank = cls and (CLASS_RANK[cls] or (100 + cls)) or 999
+    local cat = cls and CATEGORY_OF[cls]
+    local rank = cls and (CLASS_RANK[cat or cls] or (100 + cls)) or 999
+    if cat then sub = 500 + cls * 10 + (sub or 0) end
     return string.format("%03d%03d", rank, sub or 999) .. FT.Fold(FT.Name(itemID) or "\255")
 end
 
@@ -890,7 +916,7 @@ SlashCmdList.FOREVERTRADING = function(msg)
     elseif cmd == "perf" then
         FT.PerfReport()
     elseif cmd == "news" then
-        FT.News.Show()
+        FT.News.Show(rest ~= "" and rest or nil)
     elseif cmd == "tour" then
         FT.Tour.Start()
     else
@@ -898,7 +924,7 @@ SlashCmdList.FOREVERTRADING = function(msg)
         FT.Print("/ft market | craft | signals | portfolio | sell | settings")
         FT.Print("/ft scan — " .. L["full scan"] .. ",  /ft scan mine — " .. L["My items"] .. ",  /ft stop")
         FT.Print("/ft share — " .. L["ask guild and group for fresh prices"] .. ",  /ft share test — " .. L["check which ways the exchange can use"])
-        FT.Print("/ft news — " .. L["what's new"] .. ",  /ft tour — " .. L["the tour of ForeverTrading"])
+        FT.Print("/ft news [1.1.5] — " .. L["what's new"] .. ",  /ft tour — " .. L["the tour of ForeverTrading"])
         FT.Print("/ft perf — " .. L["how fast it works and the memory it takes"])
         FT.Print("/ft cut — " .. L["the auction house cuts and deposits"] .. ",  /ft cut reset — " .. L["the cuts back to 5% and 15%"])
         FT.Print("/ft calc — " .. L["the calculator"])

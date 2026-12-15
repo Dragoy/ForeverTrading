@@ -909,13 +909,18 @@ local function Build()
     after:SetPoint("LEFT", win, "LEFT", 16, 0)
     if after.SetWordWrap then after:SetWordWrap(true) end
 
+    -- the keys' size: five in a row, under them; the price row above as wide as they are (in the classic style the
+    -- game's wider letters would push its last choice past the window)
+    local KW, KH, GAP = 51, 28, 4
+    local KEYS_W = 5 * KW + 4 * GAP
+
     -- what an item counts at
     local options = {}
     for _, m in ipairs(C.MODES) do options[#options + 1] = { m, L[MODE_NAMES[m]] } end
     modeSeg = UI.Segmented(win, options, function(v)
         DB().mode = v
         C.Update()
-    end, 20)
+    end, 20, KEYS_W)
     modeSeg:SetPoint("TOPLEFT", 14, -144 - shift)
     modeSeg:SetValue(DB().mode)
     itemsLine = UI.Text(win, 10, "muted")
@@ -924,7 +929,6 @@ local function Build()
     if itemsLine.SetWordWrap then itemsLine:SetWordWrap(false) end
 
     -- the keys
-    local KW, KH, GAP = 51, 28, 4
     local ug, us, uc = Units()
     local fancy = type(UI.FONT) == "string" and UI.FONT:find("SofiaSans", 1, true) ~= nil
     local times, divide, minus = fancy and "\195\151" or "*", fancy and "\195\183" or "/", fancy and "\226\136\146" or "-"
