@@ -17,6 +17,11 @@ end
 -- start, after the files are read (a table made with them would keep the English)
 local function News()
     local list = {
+        -- a hotfix of v1.1.7 (HOTFIX_OF): its news are those of v1.1.7, then this
+        ["v1.1.7.1"] = {
+            { L["Crafting: risk and price jumps"], L["Signals > Worth crafting: a profitable recipe on a shaky market (more sellers, flooded, the price falling) is no longer under Hold / avoid - it has its own part below the sure ones, Craft at risk, tried at the price its risk points to: CRAFT/RISK - still a profit there, RISK - a loss; the tooltip gives the price it is profitable above. When today's price is a jump, the profit is counted at the fair price, and the item's tooltip, the Signals row and the Craft page say so; the Craft page's item price is today's at the auction house."],
+                function() FT.Show("signals"); FT.Tabs.signals.SetView("signals") end },
+        },
         ["v1.1.7"] = {
             { L["Item versions"], L["Gear with a random enchantment (\"of the Monkey\", \"of Nature Protection\"): each version at its own price - in the portfolio, on the Selling page, in your auctions, on the marks in your bags and in the tooltip (\"any version\" after it). The game tells an item's version at the auction house; one never seen there has no price."]
                 .. Thanks("nabokov93 (git)"),
@@ -128,7 +133,7 @@ end
 
 -- a hotfix: what's new is that of the version it fixes, then its own lines (seen already with that version: not shown
 -- again by itself)
-local HOTFIX_OF = { ["v1.1.3"] = "v1.1.2" }
+local HOTFIX_OF = { ["v1.1.3"] = "v1.1.2", ["v1.1.7.1"] = "v1.1.7" }
 local function ListFor(v)
     local all, list = News(), {}
     local base = HOTFIX_OF[v]

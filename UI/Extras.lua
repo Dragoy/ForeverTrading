@@ -425,6 +425,14 @@ local function AddLines(tt, itemID, link)
                 tt:AddLine(string.format(L["Craft: costs %s, profit %s (%d%%)"], FT.Money(e.cost, "short"),
                     FT.C(e.profit >= 0 and "up" or "down", FT.Money(e.profit, "short")),
                     math.floor((e.margin or 0) * 100 + 0.5)), 0.8, 0.82, 0.86)
+                -- counted at the fair price, today's being a jump: which price, and what today's would give
+                if e.spike and e.sellUnit then
+                    local line = e.rawProfit
+                        and string.format(L["Counted at the fair price %s: today's %s is a jump (it would give %s)"],
+                            FT.Money(e.sellUnit, "short"), FT.Money(e.rawUnit, "short"), FT.Money(e.rawProfit, "short"))
+                        or string.format(L["Counted at the fair price %s: today's is a jump"], FT.Money(e.sellUnit, "short"))
+                    tt:AddLine(FT.C("accent", line), 0.8, 0.82, 0.86, true)
+                end
             end
         end
     end)

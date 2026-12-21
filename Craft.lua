@@ -207,11 +207,71 @@ local function Cut()
     return FT.S.ahCut and (1 - FT.Cut()) or 1
 end
 
+-- the lowest closing price of the 7 days before today (nil: none of them known)
+local function WeekLow(s)
+    local today, low = FT.Day(), nil
+    for _, c in ipairs(s.daily or {}) do
+        local age = today - c.day
+        if age >= 1 and age <= 7 and c.c and c.c > 0 then low = math.min(low or c.c, c.c) end
+    end
+    return low
+end
+
+-- A craft worth it on a shaky market: is the risk real? The price it is profitable above (breakEven), and the craft
+-- tried at the price each risk points to - more listed or more sellers: the lowest close of the week; falling fast:
+-- as far again; fallen since the check: as much again; falling for a week: another such week; hardly bought or rarely
+-- listed: sold to a vendor. The worst of them: worstProfit, worstText; riskReal: a loss there (false: a profit still;
+-- nil: nothing to try it against), riskTip: all of it for a tooltip.
+local function Stress(e, qty, vendorUnit)
+    local s, kinds, base = e.stats, e.riskKinds or {}, e.sellUnit
+    e.breakEven = e.cost / (qty * Cut())
+    local worst
+    local function Try(profit, text)
+        if not worst or profit < worst.profit then worst = { profit = profit, text = text } end
+    end
+    local function AtAH(unit, key)
+        Try(unit * qty * Cut() - e.cost, string.format(L[key], FT.Money(unit, "short")))
+    end
+    if kinds.flood or kinds.crowd then
+        local low = WeekLow(s)
+        if low and low < base then
+            AtAH(low, "The week's lowest close - %s")
+        elseif low then
+            Try(e.profit, L["No close of the week was lower than now"])
+        end
+    end
+    if kinds.falling and s.fair and s.price and s.price < s.fair then
+        AtAH(base * s.price / s.fair, "If it falls as far again - %s")
+    end
+    if kinds.dropped and s.sinceP and s.sinceP < 0 then AtAH(base * (1 + s.sinceP), "If it drops again as since the check - %s") end
+    if kinds.week and s.ch7 and s.ch7 < 0 then AtAH(base * (1 + s.ch7), "Another week like this one - %s") end
+    if kinds.slow or kinds.rare then
+        if vendorUnit and vendorUnit > 0 then
+            Try(vendorUnit * qty - e.cost, string.format(L["If it doesn't sell, to a vendor - %s"], FT.Money(vendorUnit, "short")))
+        else
+            Try(-e.cost, L["If it doesn't sell (no vendor buys it)"])
+        end
+    end
+    local lines = { string.format(L["Profitable while the price is above %s (counted now at %s)."],
+        FT.Money(e.breakEven, "short"), FT.Money(base, "short")) }
+    if worst then
+        e.worstProfit, e.worstText = worst.profit, worst.text
+        e.riskReal = worst.profit < 0
+        lines[#lines + 1] = worst.text .. ": " .. (e.riskReal
+            and string.format(L["a loss of %s"], FT.Money(-worst.profit, "short"))
+            or string.format(L["still a profit of %s - it holds"], FT.Money(worst.profit, "short")))
+    else
+        lines[#lines + 1] = L["Nothing to try the risk against: no prices of the days before."]
+    end
+    e.riskTip = table.concat(lines, "\n")
+end
+
 ---------------------------------------------------------------------------
 -- One recipe, everything about it
 ---------------------------------------------------------------------------
 -- { cost, complete, parts, missing, sellUnit, revenue, via ("ah"/"vendor"), profit, margin, roi, stats,
---   liquidity, signal, strength, reason, sell (signal for the product), sellReason }
+--   liquidity, risks, riskKinds, signal, strength, reason, sell (signal for the product), sellReason;
+--   at risk (RISKY): breakEven, worstProfit, worstText, riskReal, riskTip }
 function C.Eval(r)
     local e = evalCache[r.key]
     if e then return e end
@@ -237,9 +297,13 @@ function C.Eval(r)
         e.profit = e.revenue - e.cost
         e.margin = e.revenue > 0 and e.profit / e.revenue or nil
         e.roi = e.cost > 0 and e.profit / e.cost or nil
+        -- a price jump counted at the fair price: what today's price would bring, to show beside it (not counted on)
+        if e.spike and e.via == "ah" and e.rawUnit then
+            e.rawProfit = e.rawUnit * qty * Cut() - e.cost
+        end
     end
     e.liquidity = FT.An.Liquidity(e.stats)
-    e.risks = FT.An.Risks(e.stats, e.liquidity)
+    e.risks, e.riskKinds = FT.An.Risks(e.stats, e.liquidity)
 
     if not e.complete then
         e.signal, e.strength = "NODATA", 0
@@ -258,17 +322,40 @@ function C.Eval(r)
         -- by the time yours is listed the price may be lower still, or it may not sell
         e.signal, e.strength = "RISKY", 2
         e.reason = table.concat(e.risks, "; ")
+        Stress(e, qty, vendorUnit)
     else
         e.signal = "CRAFT"
         e.strength = ((e.margin or 0) >= 0.3) and 3 or 2
         e.reason = string.format(L["Profit %s (%d%%)"], FT.Money(e.profit, "short"), math.floor((e.margin or 0) * 100 + 0.5))
     end
+    -- a price jump: which price the profit is of, and what today's would give - after the reason (reasonMain: the
+    -- reason alone, for a narrow place), and in full for a tooltip (jumpTip)
+    e.reasonMain = e.reason
     if e.spike and e.reason then
-        e.reason = e.reason .. "  ||  " .. FT.C("accent", string.format(L["buyout? counted at %s"], FT.Money(e.sellUnit, "short")))
+        local note = e.rawProfit
+            and string.format(L["price jump: counted at the fair %s (today's %s would give %s)"], FT.Money(e.sellUnit, "short"),
+                FT.Money(e.rawUnit, "short"), FT.Money(e.rawProfit, "short"))
+            or string.format(L["price jump: counted at the fair %s"], FT.Money(e.sellUnit, "short"))
+        e.reason = e.reason .. "  ||  " .. FT.C("accent", note)
+        if e.sellUnit and e.rawUnit and e.profit then
+            e.jumpTip = string.format(L["Now %s: %s above its fair price %s - a jump (a buyout, or few lots). The profit is counted at the fair price: %s; at today's it would be %s."],
+                FT.Money(e.rawUnit, "short"), FT.Pct(e.rawUnit / e.sellUnit - 1, true), FT.Money(e.sellUnit, "short"),
+                FT.Money(e.profit, "short"), FT.Money(e.rawProfit or e.profit, "short"))
+        end
     end
     e.sell, e.sellStrength, e.sellReason = FT.An.SellSignal(e.stats)
     evalCache[r.key] = e
     return e
+end
+
+-- the badge of an evaluation: kind, label, strength - a craft at risk that would still make a profit if the risk came
+-- true: CRAFT/RISK (the colour of a craft); a loss then: RISK, stronger
+function C.Badge(e)
+    if e.signal == "RISKY" then
+        if e.riskReal == false then return "CRAFT", L["CRAFT/RISK"], 1 end
+        return "RISKY", nil, e.riskReal and 3 or 2
+    end
+    return e.signal, nil, e.strength
 end
 
 function C.Find(key)

@@ -12,19 +12,20 @@ local PREFIX = "FTRADE"
 local lastSaid = {}   -- channel -> time we last told it
 local answered = {}   -- player -> true: told our version back this session
 
--- "v1.2.10" -> { 1, 2, 10 }; nil for "dev" and anything that isn't a version
+-- "v1.2.10" -> { 1, 2, 10, 0 }, a hotfix "v1.1.7.1" -> { 1, 1, 7, 1 }; nil for "dev" and anything that isn't a
+-- version. (Before 1.1.7.1 only three numbers were read: 1.1.7 takes 1.1.7.1 for its own version.)
 local function Parts(v)
     if type(v) ~= "string" then return nil end
-    local a, b, c = v:match("^v?(%d+)%.(%d+)%.?(%d*)")
+    local a, b, c, d = v:match("^v?(%d+)%.(%d+)%.?(%d*)%.?(%d*)")
     if not a then return nil end
-    return { tonumber(a), tonumber(b), tonumber(c) or 0 }
+    return { tonumber(a), tonumber(b), tonumber(c) or 0, tonumber(d) or 0 }
 end
 
 -- true when version a is newer than b
 function V.Newer(a, b)
     local x, y = Parts(a), Parts(b)
     if not (x and y) then return false end
-    for i = 1, 3 do
+    for i = 1, 4 do
         if x[i] ~= y[i] then return x[i] > y[i] end
     end
     return false

@@ -1128,6 +1128,8 @@ function UI.List(parent, opts)
             if cell then cell:SetShown(not on) end
         end
         if row.live then row.live:SetShown(not on) end
+        -- a list of its own rows (opts.setup): their parts hidden under a heading, shown again after
+        if opts.group then opts.group(row, on) end
     end
 
     function f:LayoutRows()

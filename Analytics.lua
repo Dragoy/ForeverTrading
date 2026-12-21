@@ -349,32 +349,42 @@ function An.Stats(itemID)
     return s
 end
 
--- Why selling it (or crafting it to sell) is risky right now: reasons, the strongest first.
+-- Why selling it (or crafting it to sell) is risky right now: reasons, the strongest first; and which risks they are
+-- (kinds: falling, dropped, flood, crowd, slow, rare, week - a craft at risk is tried at the price each points to).
 -- liquidity: An.Liquidity of the same stats (given when known)
 function An.Risks(s, liquidity)
-    local out = {}
-    if not (s and s.price) then return out end
+    local out, kinds = {}, {}
+    if not (s and s.price) then return out, kinds end
     if s.falling and s.fair then
         out[#out + 1] = string.format(L["Price falling fast: %s vs its fair price"], FT.Pct(s.price / s.fair - 1, true))
+        kinds.falling = true
     end
     if s.dropped then
         out[#out + 1] = string.format(L["%s since the check %s"], FT.Pct(s.sinceP, true), FT.Ago(s.prev.t))
+        kinds.dropped = true
     end
     if s.flood then
         out[#out + 1] = string.format(L["Flooded: %s listed, usually ~%s"], FT.Num(s.listed), FT.Num(math.floor(s.typicalQ + 0.5)))
+        kinds.flood = true
     end
     if s.crowd then
         out[#out + 1] = string.format(L["More sellers: %d, usually ~%d"], s.sellersNow, math.floor(s.typicalS + 0.5))
+        kinds.crowd = true
     end
     if s.slow then
         out[#out + 1] = string.format(L["Hardly bought: %s with ~%s usually listed"], FT.Sales.PerDayText(s.sales),
             FT.Num(math.floor((s.typicalQ or s.listed or 0) + 0.5)))
+        kinds.slow = true
     end
-    if liquidity == "low" then out[#out + 1] = L["Rarely listed: it may not sell"] end
+    if liquidity == "low" then
+        out[#out + 1] = L["Rarely listed: it may not sell"]
+        kinds.rare = true
+    end
     if s.ch7 and s.ch7 <= -0.10 then
         out[#out + 1] = string.format(L["Price falling: %s in 7 days"], FT.Pct(s.ch7, true))
+        kinds.week = true
     end
-    return out
+    return out, kinds
 end
 
 -- the same, short, for the line under an item's name (falling fast and a jump are said there already)

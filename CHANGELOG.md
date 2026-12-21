@@ -1,6 +1,6 @@
 # ForeverTrading
 
-## v1.1.7
+## v1.1.7.1
 
 **New**
 - **Item versions**: gear with a random enchantment ("of the Monkey", "of Nature Protection") has each version at its own price, history and order book - in the portfolio, on the Selling page, in your auctions (undercut only by lots of the same version), on the bag marks, in the tooltip (your version's price, then "Any version: from ...") and in the calculator. The game tells an item's version at the auction house; a version never seen there has no price rather than another version's. The Market list, the deals and the price exchange stay by item. Thanks: nabokov93 (#14).
@@ -10,6 +10,7 @@
 - **Settings > Thanks**: limonlim.
 
 **Changes**
+- **Crafting: risk and price jumps** (1.1.7.1): in Signals > Worth crafting a profitable recipe on a shaky market (more sellers, flooded, the price falling) is no longer under Hold / avoid - it has its own part below the sure ones, Craft at risk, tried at the price its risk points to: CRAFT/RISK - still a profit there, RISK - a loss; its tooltip gives the price it is profitable above. When today's price is a jump, the profit is counted at the fair price, and the item's tooltip, the Signals row and the Craft page say so; the Craft page's item price is today's at the auction house (it showed the fair price).
 - The tab on the game's auction house window reads FT (FT 42% while scanning): short, at the end of the row after other addons' tabs.
 - Buying takes no more than others sell (your own lots can't be bought), as the game's window does; fewer than you asked for is said in the question.
 - A blocked action is named in chat; it and failed purchases are kept for a report.
@@ -30,6 +31,7 @@
 - **«Настройки > Благодарность»**: limonlim.
 
 **Изменения**
+- **Крафт: риск и скачки цены** (1.1.7.1): в «Сигналы > Выгодно крафтить» прибыльный рецепт на шатком рынке (больше продавцов, завал, цена падает) больше не в «Держать / не крафтить» — у него свой блок ниже надёжных, «Крафт с риском», и он проверен по цене, на которую указывает риск: КРАФТ/РИСК — там всё ещё прибыль, РИСК — убыток; в подсказке — цена, выше которой крафт в плюсе. Если текущая цена — скачок, прибыль считается по справедливой цене, и об этом сказано в подсказке предмета, в строке «Сигналов» и в «Крафте»; цена предмета в «Крафте» — текущая цена аукциона (была справедливая).
 - Вкладка на окне аукциона игры подписана FT (во время скана — FT 42%): короткая, в конце ряда после вкладок других аддонов.
 - Покупка — не больше, чем продают другие (свои лоты купить нельзя), как в окне игры; если купится меньше, чем вы хотели, это сказано в вопросе.
 - Заблокированное игрой действие называется в чате; оно и неудачные покупки сохраняются для отчёта.

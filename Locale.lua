@@ -28,6 +28,7 @@ ru["HOLD"] = "ДЕРЖАТЬ"
 ru["WATCH"] = "СЛЕДИТЬ"
 ru["PRICEY"] = "ДОРОГО"
 ru["RISKY"] = "РИСК"
+ru["CRAFT/RISK"] = "КРАФТ/РИСК"
 ru["AVOID"] = "УБЫТОК"
 ru["LOSS"] = "УБЫТОК"
 ru["FAIR"] = "НОРМА"
@@ -111,6 +112,18 @@ ru["Loses %s per craft"] = "Убыток %s за крафт"
 ru["Small profit: %s (%d%%)"] = "Малая прибыль: %s (%d%%)"
 ru["Rarely listed: it may not sell"] = "Редко бывает на аукционе — может не продаться"
 ru["Price falling: %s in 7 days"] = "Цена падает: %s за 7 дней"
+-- a craft at risk tried at the price the risk points to
+ru["Profitable while the price is above %s (counted now at %s)."] = "В плюсе, пока цена выше %s (сейчас в расчёте %s)."
+ru["The week's lowest close - %s"] = "Минимум закрытия за неделю — %s"
+ru["No close of the week was lower than now"] = "За неделю цена не закрывалась ниже нынешней"
+ru["If it falls as far again - %s"] = "Если упадёт ещё на столько же — %s"
+ru["If it drops again as since the check - %s"] = "Если упадёт ещё, как с прошлой проверки — %s"
+ru["Another week like this one - %s"] = "Ещё неделя такого падения — %s"
+ru["If it doesn't sell, to a vendor - %s"] = "Если не продастся, торговцу — %s"
+ru["If it doesn't sell (no vendor buys it)"] = "Если не продастся (торговцы не берут)"
+ru["a loss of %s"] = "убыток %s"
+ru["still a profit of %s - it holds"] = "прибыль %s — запас есть"
+ru["Nothing to try the risk against: no prices of the days before."] = "Риск проверить нечем: нет цен за прошлые дни."
 ru["Profit %s (%d%%)"] = "Прибыль %s (%d%%)"
 
 -- market
@@ -282,11 +295,12 @@ ru["Thresholds"] = "Пороги"
 ru["Sell now"] = "Продавать сейчас"
 ru["What you own, priced above its average; your auctions undercut"] = "Ваши запасы дороже своей средней цены; ваши перебитые лоты"
 ru["Worth crafting"] = "Выгодно крафтить"
-ru["Your recipes with a good profit"] = "Ваши рецепты с хорошей прибылью"
+ru["Your recipes with a good profit; those at risk below them"] = "Ваши рецепты с хорошей прибылью; рискованные — ниже"
+ru["Craft at risk"] = "Крафт с риском"
 ru["Worth buying"] = "Выгодно закупать"
 ru["Your materials and watchlist on a dip"] = "Ваши материалы и избранное на просадке"
 ru["Hold / avoid"] = "Держать / не крафтить"
-ru["Below average - wait; recipes at a loss or at risk"] = "Ниже средней — подождать; убыточные и рискованные рецепты"
+ru["Below average - wait; recipes at a loss"] = "Ниже средней — подождать; убыточные рецепты"
 ru["Nothing you own is priced high right now."] = "Сейчас ничего из ваших запасов не стоит дороже обычного."
 ru["No recipe clears your profit and margin thresholds right now."] = "Сейчас ни один рецепт не проходит ваши пороги прибыли и маржи."
 ru["None of your materials is on a dip."] = "Ни один из ваших материалов сейчас не на просадке."
@@ -558,7 +572,16 @@ ru["Not during a fight."] = "Не во время боя."
 ru["Open the %s window: the recipe is chosen there by itself."] = "Откройте окно профессии «%s» — рецепт выберется в нём сам."
 
 -- buyouts: the fair price now
-ru["buyout? counted at %s"] = "перекуп? расчёт по %s"
+ru["price jump: counted at the fair %s (today's %s would give %s)"] = "скачок цены: расчёт по справедливой %s (по текущей %s было бы %s)"
+ru["Price jump"] = "Скачок цены"
+ru["Risk"] = "Риск"
+ru["price jump"] = "скачок цены"
+ru["price jump: counted at the fair %s"] = "скачок цены: расчёт по справедливой %s"
+ru["Counted at the fair price %s: today's %s is a jump (it would give %s)"] =
+    "Расчёт по справедливой цене %s: текущая %s — скачок (по ней было бы %s)"
+ru["Counted at the fair price %s: today's is a jump"] = "Расчёт по справедливой цене %s: текущая — скачок"
+ru["Now %s: %s above its fair price %s - a jump (a buyout, or few lots). The profit is counted at the fair price: %s; at today's it would be %s."] =
+    "Сейчас %s — на %s выше справедливой %s: скачок (перекуп или мало лотов). Прибыль считается по справедливой цене: %s; по текущей было бы %s."
 ru["Don't trust buyouts"] = "Не верить перекупам"
 ru["Price jump (buyout?): %s above its fair price ~%s - sell a little under it now, it won't last"] =
     "Скачок цены (перекуп?): на %s выше справедливой ~%s — продавайте чуть дешевле сейчас, долго не продержится"
@@ -1417,3 +1440,8 @@ ru["Full scan: only %s items came, the auction house usually has some %s - their
     "Полный скан: пришло только %s позиций, а обычно на аукционе около %s — их цены сохранены, но целым сканом это не считается. Нажмите «Полный скан» ещё раз."
 ru["Auctionator's scan brought only %s items, the auction house usually has some %s - their prices are kept, but it doesn't count as a whole scan."] =
     "Скан Auctionator принёс только %s позиций, а обычно на аукционе около %s — их цены сохранены, но целым сканом это не считается."
+
+-- v1.1.7.1 (a hotfix of v1.1.7): What's new - crafting at risk, price jumps
+ru["Crafting: risk and price jumps"] = "Крафт: риск и скачки цены"
+ru["Signals > Worth crafting: a profitable recipe on a shaky market (more sellers, flooded, the price falling) is no longer under Hold / avoid - it has its own part below the sure ones, Craft at risk, tried at the price its risk points to: CRAFT/RISK - still a profit there, RISK - a loss; the tooltip gives the price it is profitable above. When today's price is a jump, the profit is counted at the fair price, and the item's tooltip, the Signals row and the Craft page say so; the Craft page's item price is today's at the auction house."] =
+    "«Сигналы > Выгодно крафтить»: прибыльный рецепт на шатком рынке (больше продавцов, завал, цена падает) больше не в «Держать / не крафтить» — у него свой блок ниже надёжных, «Крафт с риском», и он проверен по цене, на которую указывает риск: КРАФТ/РИСК — там всё ещё прибыль, РИСК — убыток; в подсказке — цена, выше которой крафт в плюсе. Если текущая цена — скачок, прибыль считается по справедливой цене, и об этом сказано в подсказке предмета, в строке «Сигналов» и в «Крафте»; цена предмета в «Крафте» — текущая цена аукциона."

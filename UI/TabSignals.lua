@@ -1,4 +1,5 @@
--- ForeverTrading: Signals page - what to do now, in four columns: sell, craft, buy, hold / avoid.
+-- ForeverTrading: Signals page - what to do now, in four columns: sell, craft (the crafts at risk under the sure
+-- ones), buy, hold / avoid.
 local ADDON, FT = ...
 local UI = FT.UI
 local L = FT.L
@@ -50,7 +51,11 @@ local function Column(parent, title, sub)
             row.name:SetText(FT.ItemText(x.id, 30))
             row.reason:SetText(x.reason or "")
             row.value:SetText(x.value or "")
-            row.badge:Set(x.signal, nil, x.strength)
+            row.badge:Set(x.signal, x.label, x.strength)
+        end,
+        -- a heading (the crafts at risk): none of a row's own parts
+        group = function(row, on)
+            for _, k in ipairs({ "icon", "name", "reason", "value", "badge", "line" }) do row[k]:SetShown(not on) end
         end,
         onClick = function(x)
             if UI.ItemClick(x.id) then return end
@@ -82,7 +87,7 @@ end
 -- What goes in each column
 ---------------------------------------------------------------------------
 local function Collect()
-    local sell, craft, buy, hold = {}, {}, {}, {}
+    local sell, craft, buy, hold, risky = {}, {}, {}, {}, {}
     local judged, early = 0, 0 -- items with a sell / buy signal, and those without enough history for one
 
     -- what you own (not the items you never sell: FT.IsHidden)
@@ -124,19 +129,30 @@ local function Collect()
         local e = FT.Craft.Eval(r)
         if e.signal == "CRAFT" then
             local reason = e.reason
-            if e.sell == "SELL" then reason = reason .. "  ||  " .. FT.C("up", L["price is high now"]) end
+            -- the price high now (a jump says so already)
+            if e.sell == "SELL" and not e.spike then reason = reason .. "  ||  " .. FT.C("up", L["price is high now"]) end
+            local tip = FT.Craft.KnownByText(r)
+            -- a price jump: the profit is of the fair price - what today's would give
+            if e.jumpTip then tip = e.jumpTip .. (tip ~= "" and ("\n" .. tip) or "") end
             craft[#craft + 1] = { id = r.output, recipe = r.key, signal = "CRAFT", strength = e.strength, reason = reason,
                 value = FT.C("up", "+" .. FT.Money(e.profit, "short")), sortV = e.profit * (e.sell == "SELL" and 1.5 or 1),
-                tip = FT.Craft.KnownByText(r) }
+                tip = tip }
         elseif e.signal == "AVOID" then
             hold[#hold + 1] = { id = r.output, recipe = r.key, signal = "AVOID", strength = e.strength, reason = e.reason,
                 value = FT.C("down", FT.Money(e.profit, "short")), sortV = -e.profit * 0.5 }
         elseif e.signal == "RISKY" then
-            -- a profit on paper the market may not keep: falling, flooded, more sellers, rarely bought
+            -- a profit the market may not keep (falling, flooded, more sellers, rarely bought): a risk, not a reason
+            -- to hold - under the sure crafts, a part of their own. Tried at the price the risk points to: a profit
+            -- still (CRAFT/RISK) first, then nothing to try it against, then a loss there (RISK) - the least first
+            local kind, label, strength = FT.Craft.Badge(e)
             local known = FT.Craft.KnownByText(r)
-            hold[#hold + 1] = { id = r.output, recipe = r.key, signal = "RISKY", strength = e.strength, reason = e.reason,
-                value = FT.C("accent", "+" .. FT.Money(e.profit, "short")), sortV = e.profit,
-                tip = e.reason .. (known ~= "" and ("\n" .. known) or "") }
+            local tip = (e.reasonMain or e.reason) .. (e.riskTip and ("\n" .. e.riskTip) or "")
+                .. (e.jumpTip and ("\n" .. e.jumpTip) or "")
+            local sortV = (e.riskReal == false and 2e12 + e.profit) or (e.riskReal == nil and 1e12 + e.profit)
+                or (e.worstProfit or -1e11)
+            risky[#risky + 1] = { id = r.output, recipe = r.key, signal = kind, label = label, strength = strength,
+                reason = e.reason, value = FT.C("accent", "+" .. FT.Money(e.profit, "short")), sortV = sortV,
+                tip = tip .. (known ~= "" and ("\n" .. known) or "") }
         end
         for _, rg in ipairs(r.reagents) do materials[rg.itemID] = true end
     end
@@ -155,8 +171,18 @@ local function Collect()
     end
 
     local function Sort(t) table.sort(t, function(a, b) return (a.sortV or 0) > (b.sortV or 0) end) end
-    Sort(sell); Sort(craft); Sort(buy); Sort(hold)
-    return sell, craft, buy, hold, judged > 0 and early >= judged * 0.8
+    Sort(sell); Sort(craft); Sort(buy); Sort(hold); Sort(risky)
+    return sell, craft, buy, hold, judged > 0 and early >= judged * 0.8, risky
+end
+
+-- the craft column: the sure crafts, then those at risk under a heading of their own
+local function CraftColumn(craft, risky)
+    if #risky == 0 then return craft end
+    local out = {}
+    for _, x in ipairs(craft) do out[#out + 1] = x end
+    out[#out + 1] = { _group = true, title = L["Craft at risk"], count = #risky }
+    for _, x in ipairs(risky) do out[#out + 1] = x end
+    return out
 end
 
 ---------------------------------------------------------------------------
@@ -559,9 +585,9 @@ function T.Build(p)
     FT.Deals.watching = function() return dealsView:IsVisible() end
 
     cols[1] = Column(p, L["Sell now"], L["What you own, priced above its average; your auctions undercut"])
-    cols[2] = Column(p, L["Worth crafting"], L["Your recipes with a good profit"])
+    cols[2] = Column(p, L["Worth crafting"], L["Your recipes with a good profit; those at risk below them"])
     cols[3] = Column(p, L["Worth buying"], L["Your materials and watchlist on a dip"])
-    cols[4] = Column(p, L["Hold / avoid"], L["Below average - wait; recipes at a loss or at risk"])
+    cols[4] = Column(p, L["Hold / avoid"], L["Below average - wait; recipes at a loss"])
     UI.SetTexColor(cols[1].accent, "up")
     UI.SetTexColor(cols[2].accent, "accent")
     UI.SetTexColor(cols[3].accent, "blue")
@@ -592,7 +618,7 @@ function T.Refresh()
     end
     T.rules:SetText(string.format(L["Sell: %d%% above the %d-day average or RSI 70+.  Buy: %d%% below or RSI 30-.  Craft: profit from %s and margin from %d%%."],
         FT.S.sellAbove, FT.S.avgDays, FT.S.buyBelow, FT.Money(FT.S.minProfit, "short"), FT.S.minMargin))
-    local sell, craft, buy, hold, tooEarly = Collect()
+    local sell, craft, buy, hold, tooEarly, risky = Collect()
     -- selling and buying compare today with the days before: without them, say so
     local early = L["Too little price history yet: sell and buy signals need at least 3 days of prices before today. A full scan every day fills it."]
     local empty = {
@@ -601,7 +627,7 @@ function T.Refresh()
         tooEarly and early or L["None of your materials is on a dip."],
         L["Nothing to worry about."],
     }
-    local lists = { sell, craft, buy, hold }
+    local lists = { sell, craft, buy, hold, risky }
     -- a search: only what matches, in every column
     local matches = FT.NameMatcher(T.search)
     if matches then
@@ -613,10 +639,16 @@ function T.Refresh()
             lists[i] = kept
         end
     end
+    risky = lists[5]
+    local counts = { #lists[1], #lists[2], #lists[3], #lists[4] }
+    lists[2] = CraftColumn(lists[2], risky)
     for i, c in ipairs(cols) do
         c.list:SetEmptyText(matches and L["Nothing matches"] or empty[i])
         c.list:SetItems(lists[i], true)
-        c.count:SetText(#lists[i] > 0 and tostring(#lists[i]) or "")
+        local count = counts[i] > 0 and tostring(counts[i]) or ""
+        -- the crafts at risk: after the sure ones' count
+        if i == 2 and #risky > 0 then count = count .. FT.C("accent", (count ~= "" and " + " or "") .. #risky) end
+        c.count:SetText(count)
     end
 end
 

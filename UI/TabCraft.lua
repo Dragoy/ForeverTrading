@@ -45,7 +45,11 @@ local function Rows()
         if key == "revenue" then return e.revenue end
         if key == "margin" then return e.margin end
         if key == "ch7" then return e.stats.ch7 end
-        if key == "signal" then return (SIGNAL_RANK[e.signal] or 0) * 1e12 + (e.profit or -1e11) end
+        if key == "signal" then
+            -- a craft at risk that keeps a profit if the risk comes true (CRAFT/RISK): before the other risky ones
+            local rank = (e.signal == "RISKY" and e.riskReal == false) and 4.5 or (SIGNAL_RANK[e.signal] or 0)
+            return rank * 1e12 + (e.profit or -1e11)
+        end
         if key == "name" then return nil end
         return e.profit
     end
@@ -269,7 +273,7 @@ local function BuildTable(p)
                 row.cells.margin:SetText(FT.C("dim", "—"))
             end
             row.cells.ch7:SetText(FT.Pct(e.stats.ch7))
-            row.cells.signal:Set(e.signal, nil, e.strength)
+            row.cells.signal:Set(FT.Craft.Badge(e))
         end,
         isSelected = function(x) return x.r.key == state.selected end,
         onClick = function(x, button)
@@ -346,6 +350,16 @@ local function BuildDetail(p)
     d.reason = UI.Text(d, 12, "text")
     d.reason:SetPoint("LEFT", d.badge, "RIGHT", 10, 0)
     d.reason:SetPoint("RIGHT", d, "RIGHT", -12, 0)
+    -- a craft at risk: whether the risk is real, over the badge and its reason
+    local riskHit = CreateFrame("Frame", nil, d)
+    riskHit:SetPoint("TOPLEFT", d.badge, "TOPLEFT", 0, 0)
+    riskHit:SetPoint("BOTTOM", d.badge, "BOTTOM", 0, 0)
+    riskHit:SetPoint("RIGHT", d.reason, "RIGHT", 0, 0)
+    riskHit:EnableMouse(true)
+    riskHit:SetScript("OnEnter", function(self)
+        if d.riskTip then UI.TipText(self, L["Risk"], d.riskTip) end
+    end)
+    riskHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
     -- worth crafting: the recipe in the game's profession window
     d.btnOpen = UI.Button(d, L["Open recipe"], 10, 22, "default", function()
         if d.r then FT.OpenRecipeInGame(d.r) end
@@ -371,6 +385,17 @@ local function BuildDetail(p)
         v:SetPoint("TOPLEFT", l, "BOTTOMLEFT", 0, -3)
         v:SetWidth(DETAIL_W / 2 - 20)
         d.cells[def[1]] = v
+    end
+    -- what it brings in and the item's price: on a price jump, the price counted on and today's explained
+    for _, key in ipairs({ "revenue", "price" }) do
+        local hit = CreateFrame("Frame", nil, d)
+        hit:SetPoint("TOPLEFT", d.cells[key], "TOPLEFT", 0, 14)
+        hit:SetPoint("BOTTOMRIGHT", d.cells[key], "BOTTOMRIGHT", 0, 0)
+        hit:EnableMouse(true)
+        hit:SetScript("OnEnter", function(self)
+            if d.jumpTip then UI.TipText(self, L["Price jump"], d.jumpTip) end
+        end)
+        hit:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end
 
     -- two charts: the item's price, and the profit of one craft (zero in the middle)
@@ -506,16 +531,21 @@ function T.ShowDetail(keepView)
     d.empty:SetShown(not show)
     if not r then
         d.btnOpen:Hide()
+        d.jumpTip, d.riskTip = nil, nil
         return
     end
     local e = FT.Craft.Eval(r)
     d.icon:SetItem(r.output)
     d.name:SetText(FT.ItemText(r.output, 36) .. (r.outputQty > 1 and FT.C("dim", string.format(" x%g", r.outputQty)) or ""))
     d.sub:SetText(ProfName(r.prof) .. FT.C("dim", "  ||  ") .. FT.Craft.KnownByText(r))
-    d.badge:Set(e.signal, nil, e.strength)
-    d.reason:SetText(e.reason or "")
-    -- worth crafting: open it in the profession window (this character must know it)
-    local craft = e.signal == "CRAFT"
+    d.badge:Set(FT.Craft.Badge(e))
+    -- the reason alone here (a narrow line); a price jump marked, explained over the numbers below
+    d.reason:SetText((e.reasonMain or e.reason or "") .. (e.spike and ("  ||  " .. FT.C("accent", L["price jump"])) or ""))
+    d.jumpTip = e.jumpTip
+    -- at risk: is it real (the price the risk points to tried), on hover over the badge and the reason
+    d.riskTip = e.riskTip and ((e.reasonMain or e.reason or "") .. "\n" .. e.riskTip)
+    -- worth crafting (at risk too): open it in the profession window (this character must know it)
+    local craft = e.signal == "CRAFT" or e.signal == "RISKY"
     d.btnOpen:SetShown(craft)
     d.reason:ClearAllPoints()
     d.reason:SetPoint("LEFT", d.badge, "RIGHT", 10, 0)
@@ -535,6 +565,8 @@ function T.ShowDetail(keepView)
     d.cells.cost:SetText(e.complete and FT.Money(e.cost) or FT.C("dim", L["incomplete"]))
     local rev = e.revenue and FT.Money(e.revenue) or FT.C("dim", "—")
     if e.via == "vendor" then rev = rev .. FT.C("dim", " (" .. L["vendor"] .. ")") end
+    -- counted at the fair price (today's a jump): marked
+    if e.spike and e.via == "ah" then rev = rev .. FT.C("accent", " !") end
     d.cells.revenue:SetText(rev)
     if e.profit then
         d.cells.profit:SetText(FT.C(e.profit >= 0 and "up" or "down", FT.Money(e.profit)))
@@ -543,7 +575,9 @@ function T.ShowDetail(keepView)
         d.cells.profit:SetText(FT.C("dim", "—"))
         d.cells.margin:SetText(FT.C("dim", "—"))
     end
-    d.cells.price:SetText((e.sellUnit and FT.Money(e.sellUnit, "short") or "—") .. "  " .. FT.Pct(e.stats.ch7) .. FT.C("dim", " 7d")
+    -- the item's price at the auction house now (a jump counted at the fair price: marked, explained on hover)
+    local priceNow = e.rawUnit or e.sellUnit
+    d.cells.price:SetText((priceNow and FT.Money(priceNow, "short") or "—") .. "  " .. FT.Pct(e.stats.ch7) .. FT.C("dim", " 7d")
         .. (e.spike and FT.C("accent", " !") or ""))
     -- live: the item and its materials searched in turn at the open auction house
     local on = FT.Scanner.LiveOn(r.output)
