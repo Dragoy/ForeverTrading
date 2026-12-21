@@ -757,6 +757,12 @@ end
 function FT.OpenItem(itemID)
     FT.Show("market")
     local T = FT.Tabs.market
+    -- an item's version (Variants.lua): the list shows its item, the version opens (its own prices and order book)
+    if FT.Var and FT.Var.Is(itemID) and T.Focus and T.Select then
+        T.Focus(FT.Var.Base(itemID))
+        T.Select(itemID)
+        return
+    end
     if T.Focus then T.Focus(itemID) elseif T.Select then T.Select(itemID) end
 end
 
@@ -783,6 +789,8 @@ FT.On("FT_SCAN_DONE", Later)
 FT.On("FT_PRICES_CHANGED", Later)
 FT.On("FT_RECIPES_CHANGED", Later)
 FT.On("FT_INVENTORY_CHANGED", Later)
+-- an item never sold, or back on sale: the page on screen (the Selling page, the signals) follows
+FT.On("FT_HIDDEN_CHANGED", Later)
 FT.On("FT_WATCH_CHANGED", function()
     Later()
     if FT.IsShown() then FT.UpdateTicker() end
@@ -1121,6 +1129,11 @@ function FT.ToggleAHWindow()
         HideAHWindow()
     end
     if GameTooltip:IsOwned(pill) and pill:GetScript("OnEnter") then pill:GetScript("OnEnter")(pill) end
+end
+
+-- the game's auction house window hidden behind ForeverTrading now (TSM's window hidden instead: false)
+function FT.GameAHHidden()
+    return hidden ~= nil and not hidden.tsm
 end
 
 -- the game's window on the screen (when it was hidden behind ForeverTrading)

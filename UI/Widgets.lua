@@ -639,6 +639,17 @@ end
 function UI.TipItem(owner, itemID, anchor)
     if not itemID then return end
     GameTooltip:SetOwner(owner, anchor or "ANCHOR_RIGHT")
+    -- an item's version (Variants.lua): the game's tooltip of that version's key, else of the item
+    if FT.Var and FT.Var.Is(itemID) then
+        local base, level = FT.Var.Base(itemID), FT.Var.Level(itemID)
+        if not (level and GameTooltip.SetItemKey and pcall(GameTooltip.SetItemKey, GameTooltip, base, level,
+            FT.Var.Suffix(itemID))) then
+            itemID = base
+        else
+            GameTooltip:Show()
+            return
+        end
+    end
     if GameTooltip.SetItemByID then
         GameTooltip:SetItemByID(itemID)
     else
@@ -650,11 +661,13 @@ end
 -- shift-click links the item in chat, ctrl-click previews it
 function UI.ItemClick(itemID)
     if not itemID then return false end
-    -- Alt+click: the item into the calculator (its price)
+    -- Alt+click: the item into the calculator (its price; a version's own)
     if IsAltKeyDown and IsAltKeyDown() and FT.Calc then
         FT.Calc.InsertItem(itemID)
         return true
     end
+    -- a version (Variants.lua): the game knows the item (its link: the item's)
+    if FT.Var and FT.Var.Is(itemID) then itemID = FT.Var.Base(itemID) end
     -- a plain click is ours (the item opens): the game's handler is for modified clicks only - Shift links it into
     -- chat, Ctrl dresses up - and the addons hooked on it take whatever item they are given (TradeSkillMaster: into
     -- its auction house search, while its window is open)

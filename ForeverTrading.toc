@@ -14,6 +14,7 @@
 
 Locale.lua
 Core.lua
+Variants.lua
 Version.lua
 House.lua
 Data\Vendor.lua

@@ -4,7 +4,7 @@ local L = FT.L
 
 -- The version being released: a copy straight from the repository (not packaged) has no version in its TOC yet
 -- (the packager puts the tag there) and shows this one. Set it with every release.
-local RELEASE = "v1.1.6"
+local RELEASE = "v1.1.7"
 local GetMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 FT.VERSION = (GetMeta and GetMeta(ADDON, "Version")) or RELEASE
 if FT.VERSION == "" or FT.VERSION:find("@", 1, true) then FT.VERSION = RELEASE end
@@ -248,6 +248,7 @@ local function InitDB()
     Fill(db.settings, FT.DEFAULTS)
     db.realms = db.realms or {}
     db.watch = db.watch or {}
+    db.hidden = db.hidden or {}
     db.viewed = db.viewed or {}
     db.recipes = db.recipes or {}
     db.chars = db.chars or {}
@@ -487,8 +488,13 @@ end
 -- the name of an item without asking the server (nil when the game hasn't loaded it and we never saw it).
 -- GetItemInfo itself asks the server for an item it doesn't have: only called for items the game has.
 local IsCached = C_Item and C_Item.IsItemDataCachedByID
+-- an item's version (a negative key, Variants.lua): its own name, else the item's
+local function IsVersion(key)
+    return type(key) == "number" and key < 0 and FT.Var ~= nil
+end
 function FT.Name(itemID)
     if not itemID then return nil end
+    if IsVersion(itemID) then return FT.Var.Name(itemID) or FT.Name(FT.Var.Base(itemID)) end
     if IsCached and not IsCached(itemID) then return NameBook()[itemID] end
     local name, _, quality = GetInfo(itemID)
     if name then
@@ -569,6 +575,7 @@ end
 -- the game hasn't loaded the item and we never saw it)
 function FT.SellPriceKnown(itemID)
     if not (itemID and FT.db) then return nil end
+    if IsVersion(itemID) then itemID = FT.Var.Base(itemID) end
     FT.db.sellPrices = FT.db.sellPrices or {}
     local book = FT.db.sellPrices
     if IsCached and not IsCached(itemID) then return book[itemID] or nil end
@@ -580,9 +587,14 @@ function FT.SellPriceKnown(itemID)
     return nil
 end
 
--- name, quality, icon, sellPrice, link (name from our book while the game hasn't loaded the item yet)
+-- name, quality, icon, sellPrice, link (name from our book while the game hasn't loaded the item yet); a version:
+-- its own name, the rest of the item's (its link the item's own)
 function FT.Item(itemID)
     if not itemID then return nil end
+    if IsVersion(itemID) then
+        local name, quality, icon, sellPrice, link = FT.Item(FT.Var.Base(itemID))
+        return FT.Var.Name(itemID) or name, quality, icon, sellPrice, link
+    end
     local name, link, quality, _, _, _, _, _, _, icon, sellPrice = GetInfo(itemID)
     if not icon and GetInstant then
         icon = select(5, GetInstant(itemID))
@@ -602,6 +614,7 @@ end
 -- quality and required level without asking the server (nil while the game hasn't loaded the item; the
 -- quality from our book then)
 function FT.ItemFacts(itemID)
+    if IsVersion(itemID) then itemID = FT.Var.Base(itemID) end
     if IsCached and not IsCached(itemID) then return QualityBook()[itemID], nil end
     local name, _, quality, _, minLevel = GetInfo(itemID)
     if name and quality and QualityBook()[itemID] ~= quality then QualityBook()[itemID] = quality end
@@ -609,12 +622,14 @@ function FT.ItemFacts(itemID)
 end
 
 function FT.ItemCached(itemID)
+    if IsVersion(itemID) then itemID = FT.Var.Base(itemID) end
     return not IsCached or IsCached(itemID)
 end
 
 -- classID, subClassID, icon without waiting for the item to load
 function FT.ItemClass(itemID)
     if not (GetInstant and itemID) then return nil end
+    if FT.Var and FT.Var.Is(itemID) then itemID = FT.Var.Base(itemID) end
     local _, _, _, equipLoc, icon, classID, subClassID = GetInstant(itemID)
     return classID, subClassID, icon, equipLoc
 end
@@ -685,7 +700,8 @@ end
 
 local requested = {}
 function FT.RequestItem(itemID)
-    if requested[itemID] then return end
+    if IsVersion(itemID) then itemID = FT.Var.Base(itemID) end
+    if not itemID or requested[itemID] then return end
     requested[itemID] = true
     if C_Item and C_Item.RequestLoadItemDataByID then
         pcall(C_Item.RequestLoadItemDataByID, itemID)
@@ -742,6 +758,35 @@ function FT.ItemIDFromLink(link)
     return link and tonumber(link:match("item:(%d+)"))
 end
 
+-- Items you never sell (issue #10): off the Selling page (shown only on asking), out of the sell signals and the
+-- bag marks; still in the portfolio (they are yours). By item - all its versions. FT.db.hidden: itemID -> { at }
+local function HiddenBase(itemID)
+    if type(itemID) == "number" and itemID < 0 and FT.Var then return FT.Var.Base(itemID) end
+    return itemID
+end
+function FT.IsHidden(itemID)
+    local book = FT.db and FT.db.hidden
+    return book ~= nil and itemID ~= nil and book[HiddenBase(itemID)] ~= nil
+end
+function FT.SetHidden(itemID, on)
+    itemID = HiddenBase(itemID)
+    if not (FT.db and type(itemID) == "number") then return end
+    FT.db.hidden = FT.db.hidden or {}
+    if on then
+        if FT.db.hidden[itemID] then return end
+        FT.db.hidden[itemID] = { at = time() }
+    else
+        if not FT.db.hidden[itemID] then return end
+        FT.db.hidden[itemID] = nil
+    end
+    FT.Fire("FT_HIDDEN_CHANGED", itemID, on and true or false)
+end
+function FT.HiddenCount()
+    local n = 0
+    for _ in pairs(FT.db and FT.db.hidden or {}) do n = n + 1 end
+    return n
+end
+
 ---------------------------------------------------------------------------
 -- Messages
 ---------------------------------------------------------------------------
@@ -767,14 +812,27 @@ FT.On("ADDON_LOADED", function(name)
     FT.Fire("FT_DB_READY")
 end)
 
--- the game stopped one of our calls (one only allowed from its own code or right in a click): say which
-local function Blocked(addon, func)
+-- The game stopped a call made by our code, or by its own code after ours touched what it reads (one only allowed
+-- from its own code or right in a click): which one is kept - the last 20, in the saved data (FT.db.blocked), with
+-- the page on and the auction house's state, for a report - and said in chat when the game shows its "blocked"
+-- window (that names the addon, not the call).
+local function Blocked(forbidden, addon, func)
     if addon ~= ADDON then return end
-    FT.Debug("blocked:", tostring(func))
-    FT.Fire("FT_BLOCKED", tostring(func))
+    func = tostring(func)
+    FT.Debug("blocked:", func)
+    if FT.db then
+        FT.db.blocked = FT.db.blocked or {}
+        local log = FT.db.blocked
+        log[#log + 1] = { t = time(), func = func, forbidden = forbidden or nil, tab = FT.IsShown and FT.IsShown()
+            and FT.currentTab or nil, ah = FT.ahOpen and true or nil, ahHere = FT.ahHere and true or nil,
+            version = FT.VERSION }
+        while #log > 20 do table.remove(log, 1) end
+    end
+    if forbidden then FT.Print(string.format(L["The game blocked %s after ForeverTrading. Please tell the author what you did just before: it is kept for the report."], func)) end
+    FT.Fire("FT_BLOCKED", func)
 end
-FT.On("ADDON_ACTION_BLOCKED", Blocked)
-FT.On("ADDON_ACTION_FORBIDDEN", Blocked)
+FT.On("ADDON_ACTION_BLOCKED", function(...) Blocked(false, ...) end)
+FT.On("ADDON_ACTION_FORBIDDEN", function(...) Blocked(true, ...) end)
 
 FT.On("PLAYER_LOGIN", function()
     FT.charKey = UnitGUID("player")

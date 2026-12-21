@@ -373,6 +373,11 @@ function C.Eval(text, itemValue, missing)
     local used = {}
     local function Value(tk)
         local id = tk.id or C.ItemByName(tk.name)
+        -- gear under a version's name ("of the Monkey"): that version's price (Variants.lua)
+        if tk.id and tk.name and FT.Var then
+            local key, known = FT.Var.Of(tk.id, tk.name)
+            if known and key then id = key end
+        end
         tk.id = id
         if not id then Fail(string.format(L["No item called %s is known (its exact name, or Shift+click it)."], tostring(tk.name))) end
         local v = itemValue(id)
@@ -1069,6 +1074,10 @@ function C.InsertItem(itemID)
     if not itemID then return end
     if not C.IsOpen() then C.Open() end
     local _, _, _, _, link = FT.Item(itemID)
+    -- an item's version (Variants.lua): the item's link under the version's name (read back as that version)
+    if FT.Var and FT.Var.Is(itemID) then
+        link = "|Hitem:" .. FT.Var.Base(itemID) .. "|h[" .. (FT.Name(itemID) or tostring(itemID)) .. "]|h"
+    end
     if not link then
         if FT.RequestItem then FT.RequestItem(itemID) end
         link = "|Hitem:" .. itemID .. "|h[" .. (FT.Name(itemID) or tostring(itemID)) .. "]|h"
@@ -1092,21 +1101,47 @@ local function TakeLink(link, focused)
 end
 C.TakeLink = TakeLink
 
+---------------------------------------------------------------------------
+-- Shift+click on an item (bags, a profession window, chat links, ForeverTrading's lists) into a box of ours, as the
+-- game's auction house takes it into its search. FT.LinkTakers: fn(link, focused) -> true when it took the item.
+-- focused: only when its box has the keyboard - asked before the game's own (chat, macros, the auction house). Not
+-- focused: when its window shows - after the game's (nothing else took it), or before it when the game's auction house
+-- window is open out of sight (ForeverTrading in its place: it would take the item unseen) and no other box has the
+-- keyboard. In order: the calculator (a window opened for it), then the Market's search box (UI/TabMarket.lua).
+---------------------------------------------------------------------------
+FT.LinkTakers = FT.LinkTakers or {}
+table.insert(FT.LinkTakers, 1, TakeLink)
+
+local function Take(link, focused)
+    for _, fn in ipairs(FT.LinkTakers) do
+        local ok, took = pcall(fn, link, focused)
+        if ok and took then return true end
+        if not ok and FT.Debug then FT.Debug("link taker:", took) end
+    end
+    return false
+end
+C.Take = Take
+
+-- the game's auction house window open but out of sight, and no box has the keyboard (chat being typed, a macro)
+local function HiddenAuctionHouse()
+    local f = AuctionHouseFrame
+    if not (f and f.IsVisible and f:IsVisible()) then return false end
+    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then return false end
+    local S = FT.Scanner
+    return S ~= nil and S.WindowOnScreen ~= nil and not S.WindowOnScreen()
+end
+
+local function Wrap(orig)
+    return function(link, ...)
+        if Take(link, true) then return true end
+        if HiddenAuctionHouse() and Take(link, false) then return true end
+        return orig(link, ...) or Take(link, false)
+    end
+end
+
 FT.On("FT_READY", function()
-    if type(HandleModifiedItemClick) == "function" then
-        local orig = HandleModifiedItemClick
-        HandleModifiedItemClick = function(link, ...)
-            if TakeLink(link, true) then return true end
-            return orig(link, ...) or TakeLink(link, false)
-        end
-    end
-    if type(ChatEdit_InsertLink) == "function" then
-        local orig = ChatEdit_InsertLink
-        ChatEdit_InsertLink = function(link, ...)
-            if TakeLink(link, true) then return true end
-            return orig(link, ...) or TakeLink(link, false)
-        end
-    end
+    if type(HandleModifiedItemClick) == "function" then HandleModifiedItemClick = Wrap(HandleModifiedItemClick) end
+    if type(ChatEdit_InsertLink) == "function" then ChatEdit_InsertLink = Wrap(ChatEdit_InsertLink) end
 end)
 
 -- a click anywhere else lets the keyboard go (to move, to type in chat) - not a Shift+click: that brings an item

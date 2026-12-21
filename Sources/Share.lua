@@ -1023,8 +1023,15 @@ local function Finish(sender, complete)
     if not st then return end
     streams[sender] = nil
     if st.taken == 0 then return end
-    -- the whole scan came: it counts as one of the market's (the next hourly ask waits for it)
-    if complete or st.got >= st.count * 0.9 then
+    -- the whole scan came: it counts as one of the market's (the next hourly ask waits for it) - unless it is far
+    -- smaller than this auction house's scans: a part of a scan (someone's scan cut short, or another search's list
+    -- their 1.1.6 took for a whole one) - its prices count, the market isn't taken as seen
+    local whole = complete or st.got >= st.count * 0.9
+    if whole and not FT.Hist.WholeMarket(st.got) then
+        whole = false
+        FT.Debug("share: from", st.from, st.got, "prices - a part of the auction house, not counted as a scan")
+    end
+    if whole then
         FT.Hist.MarkScan("peer", st.t)
         local meta = FT.R().meta
         meta.lastPeerFrom = st.from

@@ -42,9 +42,11 @@ function S.NewAcc()
 end
 
 -- `count` items at `unit` copper each in `auctions` auctions (several sellers: `owners` = list of names,
--- `ownerCount` = how many the game counts there: its list of names may be shorter)
+-- `ownerCount` = how many the game counts there: its list of names may be shorter). An item's version (Variants.lua: a
+-- negative key) has its own order book here, its auctions counted in the item's already (not again in the totals).
 function S.AddLevel(acc, itemID, unit, count, auctions, owners, ownerCount)
-    if not (itemID and itemID > 0 and unit and unit > 0 and count and count > 0) then return end
+    if not (itemID and itemID ~= 0 and unit and unit > 0 and count and count > 0) then return end
+    local version = itemID < 0
     unit = math.ceil(unit)
     auctions = auctions or 1
     local it = acc.items[itemID]
@@ -72,22 +74,42 @@ function S.AddLevel(acc, itemID, unit, count, auctions, owners, ownerCount)
     end
     -- a price step with more sellers than its names: at least that many sell the item
     if type(ownerCount) == "number" and ownerCount > it.sellerCount then it.sellerCount = ownerCount end
-    acc.auctions = acc.auctions + auctions
-    acc.value = acc.value + unit * count
+    if not version then
+        acc.auctions = acc.auctions + auctions
+        acc.value = acc.value + unit * count
+    end
 end
 
--- one auction: `count` items for `buyout` copper in all (0 = bid only, left out)
-function S.Add(acc, itemID, count, buyout, owner)
-    if not (count and count > 0 and buyout and buyout > 0) then return end
-    S.AddLevel(acc, itemID, buyout / count, count, 1, owner)
+-- The version of an auction's item (its link): for the items that matter to you that can have versions (weapons and
+-- armor), when the version is known by its name - else nil
+local function VersionOf(itemID, link)
+    if not (link and FT.Var and FT.Hist.Tracked(itemID) and FT.Var.Equipment(itemID)) then return nil end
+    local key, known = FT.Var.FromLink(link)
+    if known and FT.Var.Is(key) and FT.Var.Base(key) == itemID then return key end
+    return nil
+end
+S.VersionOf = VersionOf
+
+-- one auction of an item (or of its version)
+local function AddAuction(acc, key, count, buyout, owner)
+    S.AddLevel(acc, key, buyout / count, count, 1, owner)
     -- auction by auction, for the items that matter to you: what sells (FT.Sales)
-    if FT.Hist.Tracked(itemID) then
-        local it = acc.items[itemID]
+    if FT.Hist.Tracked(key) then
+        local it = acc.items[key]
         if it then
             it.rows = it.rows or {}
             it.rows[#it.rows + 1] = { p = math.ceil(buyout / count), q = count, o = FT.Sales.OwnersKey(owner) }
         end
     end
+end
+
+-- one auction: `count` items for `buyout` copper in all (0 = bid only, left out); link (when given): its version is
+-- counted too, apart (gear, "of the ...")
+function S.Add(acc, itemID, count, buyout, owner, link)
+    if not (count and count > 0 and buyout and buyout > 0) then return end
+    AddAuction(acc, itemID, count, buyout, owner)
+    local version = VersionOf(itemID, link)
+    if version then AddAuction(acc, version, count, buyout, owner) end
 end
 
 local function Ladder(it)
@@ -97,10 +119,14 @@ local function Ladder(it)
     return ladder
 end
 
--- order books and price observations for every item of `acc`, a little each frame; done(items)
+-- order books and price observations for every item of `acc` (and its versions), a little each frame; done(items:
+-- how many items, their versions not counted)
 function S.Ingest(acc, t, source, done)
-    local ids = {}
-    for itemID in pairs(acc.items) do ids[#ids + 1] = itemID end
+    local ids, items = {}, 0
+    for itemID in pairs(acc.items) do
+        ids[#ids + 1] = itemID
+        if itemID > 0 then items = items + 1 end
+    end
     FT.Job("scan:save", #ids, function(k)
         local itemID = ids[k]
         local it = acc.items[itemID]
@@ -111,39 +137,67 @@ function S.Ingest(acc, t, source, done)
             (not it.partial and it.sellerCount > 0) and it.sellerCount or nil)
         if it.rows then FT.Sales.Observe(itemID, it.rows, t, it.partial, "full") end
     end, function()
-        if done then done(#ids) end
+        if done then done(items) end
     end)
 end
 
--- a full scan: everything we know that wasn't listed is gone for now; then()
-local function MarkGone(seen, t, after)
+-- a full scan: everything we know that wasn't listed is gone for now (the versions of items too - those the scan could
+-- tell: byName - only the versions known by their name, the scan read links); then()
+local function MarkGone(seen, t, after, byName)
     local gone = {}
     FT.Hist.EachItem(function(itemID)
         if not seen[itemID] then gone[#gone + 1] = itemID end
     end)
+    FT.Hist.EachVersion(function(key)
+        if not seen[key] and FT.Hist.Tracked(key) and (not byName or FT.Var.Name(key)) then gone[#gone + 1] = key end
+    end)
     FT.Job("scan:gone", #gone, function(k) FT.Hist.Gone(gone[k], t) end, after)
 end
 
--- read a list another addon handed over (`info(entry)` -> count, buyout, owner, itemID)
+-- read a list another addon handed over (`info(entry)` -> count, buyout, owner, itemID, link)
 function S.ReadList(list, info, done)
     local acc = S.NewAcc()
     FT.Job("scan:list", #list, function(k)
-        local count, buyout, owner, itemID = info(list[k])
-        S.Add(acc, itemID, count, buyout, owner)
+        local count, buyout, owner, itemID, link = info(list[k])
+        S.Add(acc, itemID, count, buyout, owner, link)
     end, function()
         done(acc)
     end)
 end
 
--- every auction of the auction house (ours or Auctionator's): books, observations, gone, the scan log
+-- A list far smaller than this auction house's whole scans (cut short, or another search's list taken for ours: the
+-- game's favorites, a search by name): its prices are kept - but it marks nothing gone, is no point of the market's
+-- chart and no scan of the whole market (the next full scan isn't put off, the exchange doesn't offer it as one,
+-- "my items" keeps what it knew was listed). Said in chat (ours, Auctionator's).
+local PART_TEXT = {
+    full = "Full scan: only %s items came, the auction house usually has some %s - their prices are kept, but it doesn't count as a whole scan. Press Full scan again.",
+    auctionator = "Auctionator's scan brought only %s items, the auction house usually has some %s - their prices are kept, but it doesn't count as a whole scan.",
+}
+local function Whole(items, source)
+    local whole, usual = FT.Hist.WholeMarket(items)
+    if not whole then
+        FT.Debug("scan:", source, items, "items - a part of the auction house (its scans find", usual, ")")
+        if PART_TEXT[source] then
+            FT.Print(string.format(L[PART_TEXT[source]], FT.Num(items), FT.Num(math.floor(usual + 0.5))))
+        end
+    end
+    return whole
+end
+
+-- every auction of the auction house (ours or Auctionator's): books, observations, gone, the scan log;
+-- done(items, whole)
 function S.SaveFull(acc, t, source, done)
     if S.mode == "full" then S.phase = "save" end
     S.Ingest(acc, t, source, function(items)
+        if not Whole(items, source) then
+            if done then done(items, false) end
+            return
+        end
         MarkGone(acc.items, t, function()
             FT.Hist.LogScan({ t = t, items = items, auctions = acc.auctions, value = acc.value, source = source })
             FT.Hist.MarkScan("full", t)
-            if done then done(items) end
-        end)
+            if done then done(items, true) end
+        end, true)
     end)
 end
 
@@ -181,12 +235,15 @@ function S.LoadListed()
     S.listed, S.listedAt = listed, r.meta.listedAt
 end
 
--- the browse list: per item the lowest price and how many are listed (gear versions merged)
+-- the browse list: per item the lowest price and how many are listed (gear versions merged); rows: the list's rows;
+-- vars: the versions of the items that matter to you (the list has a row per version: "of the Monkey"...), each apart
 function S.NewSummary()
-    return { items = {}, count = 0 }
+    return { items = {}, count = 0, rows = 0, vars = {} }
 end
 
 function S.AddBrowse(sum, results)
+    sum.rows = (sum.rows or 0) + #(results or {})
+    sum.vars = sum.vars or {}
     for _, r in ipairs(results or {}) do
         local id = r.itemKey and r.itemKey.itemID
         local p, q = r.minPrice, r.totalQuantity
@@ -202,11 +259,29 @@ function S.AddBrowse(sum, results)
                 end
                 e.q = e.q + q
             end
+            local suffix = r.itemKey.itemSuffix
+            if suffix and suffix ~= 0 and FT.Var and FT.Hist.Tracked(id) then
+                local key = FT.Var.FromItemKey(r.itemKey)
+                FT.Var.LearnKey(r.itemKey)
+                local v = sum.vars[key]
+                if not v then
+                    sum.vars[key] = { p = p, q = q, key = r.itemKey }
+                else
+                    if p < v.p then v.p = p end
+                    v.q = v.q + q
+                end
+            end
         end
     end
 end
 
--- a whole browse list (ours or Auctionator's): observations, gone, the scan log; done(items)
+-- the versions of a browse list: their prices
+local function ObserveVersions(sum, t, source)
+    for key, v in pairs(sum.vars or {}) do FT.Hist.Observe(key, v.p, v.q, nil, t, source) end
+end
+S.ObserveVersions = ObserveVersions
+
+-- a whole browse list (ours or Auctionator's): observations, gone, the scan log; done(items, whole)
 function S.SaveSummary(sum, t, source, done)
     if S.mode == "full" then S.phase = "save" end
     local ids = {}
@@ -218,13 +293,22 @@ function S.SaveSummary(sum, t, source, done)
         FT.Hist.Observe(id, e.p, e.q, nil, t, source)
         value = value + e.p * e.q
     end, function()
-        MarkGone(sum.items, t, function()
+        ObserveVersions(sum, t, source)
+        if not Whole(#ids, source) then
+            if done then done(#ids, false) end
+            return
+        end
+        local seen = {}
+        for id in pairs(sum.items) do seen[id] = true end
+        for key in pairs(sum.vars or {}) do seen[key] = true end
+        MarkGone(seen, t, function()
             S.listed, S.listedAt = {}, t
             for id, e in pairs(sum.items) do S.listed[id] = e.key or true end
+            for key in pairs(sum.vars or {}) do S.listed[key] = true end
             S.SaveListed(t)
             FT.Hist.LogScan({ t = t, items = #ids, value = value, source = source, summary = true })
             FT.Hist.MarkScan("full", t)
-            if done then done(#ids) end
+            if done then done(#ids, true) end
         end)
     end)
 end
@@ -256,24 +340,57 @@ local function ReadCommodity(itemID)
     return acc.items[itemID], n, full
 end
 
--- the listings of an item that isn't stackable (gear, bags...)
+-- the version a listing is of (gear, "of the ..."): its own item key's, else the version searched, else its link's
+-- name (a version known by it); nil: the item itself. A version's name is learned from its links.
+local function RowVersion(itemID, asked, info)
+    if not FT.Var then return nil end
+    local k, key = info.itemKey, nil
+    if type(k) == "table" and k.itemID == itemID and k.itemSuffix and k.itemSuffix ~= 0 then
+        key = FT.Var.FromItemKey(k)
+    elseif FT.Var.Is(asked) then
+        key = asked
+    end
+    if key then
+        local shown = FT.Var.Shown(info.itemLink)
+        if shown then FT.Var.Learn(itemID, FT.Var.Suffix(key), shown, FT.Var.Level(key)) end
+        return key
+    end
+    if info.itemLink then
+        local byName, known = FT.Var.FromLink(info.itemLink)
+        if known and FT.Var.Is(byName) and FT.Var.Base(byName) == itemID then return byName end
+    end
+    return nil
+end
+
+-- the listings of an item that isn't stackable (gear, bags...): the item's, and each version's apart. Returns the
+-- item's, rows the game has, complete, everything read (acc: the item and its versions) and the key searched (the
+-- item, or a version of it)
 local function ReadItemKey(itemKey)
     local acc = S.NewAcc()
     local itemID = itemKey.itemID
+    local asked = FT.Var and FT.Var.FromItemKey(itemKey) or itemID
     local n = AH.GetNumItemSearchResults and AH.GetNumItemSearchResults(itemKey) or 0
-    local rows = {}
+    local rows, vrows = {}, {}
     for i = 1, math.min(n, MaxRows()) do
         local info = AH.GetItemSearchResultInfo(itemKey, i)
         -- buyoutAmount is the price of one; quantity is how many are listed at it (no buyout: bid only)
         if info and info.buyoutAmount and info.buyoutAmount > 0 then
             S.AddLevel(acc, itemID, info.buyoutAmount, info.quantity or 1, 1, info.owners, info.totalNumberOfOwners)
-            rows[#rows + 1] = { p = math.ceil(info.buyoutAmount), q = info.quantity or 1,
+            local row = { p = math.ceil(info.buyoutAmount), q = info.quantity or 1,
                 o = FT.Sales.OwnersKey(info.owners, info.totalNumberOfOwners), tl = FT.Sales.TimeLeft(info) }
+            rows[#rows + 1] = row
+            local version = RowVersion(itemID, asked, info)
+            if version then
+                S.AddLevel(acc, version, info.buyoutAmount, info.quantity or 1, 1, info.owners, info.totalNumberOfOwners)
+                vrows[version] = vrows[version] or {}
+                vrows[version][#vrows[version] + 1] = row
+            end
         end
     end
     local full = not AH.HasFullItemSearchResults or AH.HasFullItemSearchResults(itemKey)
     if acc.items[itemID] then acc.items[itemID].rows = rows end
-    return acc.items[itemID], n, full
+    for key, list in pairs(vrows) do acc.items[key].rows = list end
+    return acc.items[itemID], n, full, acc, asked
 end
 
 -- book and price of one item from a search
@@ -288,6 +405,18 @@ local function SaveItem(itemID, it, n, full, source)
         (not it.partial and it.sellerCount > 0) and it.sellerCount or nil)
     if it.rows then FT.Sales.Observe(itemID, it.rows, t, it.partial, "search") end
     return true
+end
+
+-- An answer about an item key saved: its versions each (gear, "of the ..."), and the item itself - when the search was
+-- of the item (target: the item or version ours was for; nil - yours, in the game's window): a version searched as
+-- such is that version's price, not the item's (the item's is the cheapest of any version)
+local function SaveAnswer(itemID, asked, it, n, full, acc, source, target)
+    for key, vit in pairs(acc and acc.items or {}) do
+        if key < 0 then SaveItem(key, vit, n, full, source) end
+    end
+    if target == itemID or (target == nil and not (FT.Var and FT.Var.Is(asked))) then
+        SaveItem(itemID, it, n, full, source)
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -419,8 +548,8 @@ local function BrowseFinished()
         S.ticker = nil
     end
     local sum = S.sum
-    S.SaveSummary(sum, time(), "full", function(items)
-        Finish("full", string.format(L["Full scan done: %s items."], FT.Num(items)))
+    S.SaveSummary(sum, time(), "full", function(items, whole)
+        Finish("full", whole and string.format(L["Full scan done: %s items."], FT.Num(items)) or nil)
     end)
 end
 
@@ -440,7 +569,7 @@ local function BrowseStep()
         S.waitFrom = GetTime()
     end
     if GetTime() - (S.waitFrom or GetTime()) > 20 then
-        -- no next page for a long time: keep what came
+        -- no next page for a long time: keep what came (far less than the auction house has: a part, its prices kept)
         if S.phase == "browse" and S.sum and S.sum.count > 0 then return BrowseFinished() end
         S.Stop("timeout")
     end
@@ -482,9 +611,16 @@ local function OnBrowseFull(added)
     if added then
         S.AddBrowse(S.sum, added)
     else
-        -- the whole list (again): start over with it
+        local results = AH.GetBrowseResults() or {}
+        -- a whole list while ours comes page by page: ours again (it only grows) - or another search's that replaced
+        -- it, shorter than what we have read (the answer to a search made before ours began comes now)
+        if S.phase == "browse" and #results < (S.sum.rows or 0) then
+            S.Stop("other")
+            return true
+        end
+        -- the whole list: start over with it
         S.sum = S.NewSummary()
-        S.AddBrowse(S.sum, AH.GetBrowseResults())
+        S.AddBrowse(S.sum, results)
     end
     S.phase = "browse"
     S.waitFrom = GetTime()
@@ -507,16 +643,28 @@ local function ReadDeep()
     S.total, S.done = n, 0
     local acc = S.NewAcc()
     local t = time()
+    -- the items whose versions are told apart (gear that matters to you): their auctions' links read too
+    local versioned = {}
+    local function Versioned(id)
+        local v = versioned[id]
+        if v == nil then
+            v = (FT.Var and FT.Hist.Tracked(id) and FT.Var.Equipment(id)) and true or false
+            versioned[id] = v
+        end
+        return v
+    end
     -- the game counts its auctions from 0
     S.ticker = FT.Job("scan:read", n, function(k)
         if S.mode ~= "full" then return false end
         local _, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, itemID = AH.GetReplicateItemInfo(k - 1)
-        S.Add(acc, itemID, count, buyout, owner)
+        local link = itemID and AH.GetReplicateItemLink and Versioned(itemID) and AH.GetReplicateItemLink(k - 1) or nil
+        S.Add(acc, itemID, count, buyout, owner, link)
         S.done = k
     end, function()
         S.ticker = nil
-        S.SaveFull(acc, t, "full", function(items)
-            Finish("full", string.format(L["Full scan done: %s items, %s auctions."], FT.Num(items), FT.Num(acc.auctions)))
+        S.SaveFull(acc, t, "full", function(items, whole)
+            Finish("full", whole and string.format(L["Full scan done: %s items, %s auctions."], FT.Num(items),
+                FT.Num(acc.auctions)) or nil)
         end)
     end)
 end
@@ -530,9 +678,13 @@ function S.MineList()
     FT.Craft.EachItem(function(id) set[id] = true end)
     for id in pairs(FT.db.watch) do set[id] = "watch" end
     if FT.Port and FT.Port.Holdings then
-        for id in pairs(FT.Port.Holdings()) do
+        for id, h in pairs(FT.Port.Holdings()) do
             -- what you own counts once it has been seen on the auction house (soulbound and quest items never are)
             if not set[id] and FT.Price(id) then set[id] = true end
+            -- and each version of it you have (gear, "of the ..."): its own order book, searched by its own key
+            for key in pairs(FT.Var and h.vars or {}) do
+                if FT.Var.ItemKey(key) then set[key] = true end
+            end
         end
     end
     local now = time()
@@ -566,6 +718,12 @@ local function NextItem()
     S.idx = S.idx + 1
     ResetItem()
     local id = S.queue and S.queue[S.idx]
+    if FT.Var and FT.Var.Is(id) then
+        -- a version of an item: searched by its own key (its item level not known: passed over)
+        S.stage, S.exactKey = "exact", FT.Var.ItemKey(id)
+        if not S.exactKey then return NextItem() end
+        return
+    end
     local key = id and S.listed and type(S.listed[id]) == "table" and S.listed[id]
     if key then S.stage, S.exactKey = "exact", key end
 end
@@ -721,6 +879,11 @@ local GetInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 -- level (and version, "of the Bear"): the one the last full scan (or a search by name) found, else one made
 -- with the item's own level. how: "known" / "level" / "bare"
 function S.KeyFor(id)
+    -- a version of an item: its own key (nil while its item level isn't known)
+    if FT.Var and FT.Var.Is(id) then
+        local key = FT.Var.ItemKey(id)
+        return key, key and "version" or nil
+    end
     S.LoadListed()
     local known = S.listed and S.listed[id]
     if type(known) == "table" then return known, "known" end
@@ -755,6 +918,7 @@ local function WindowOnScreen()
     return left * scale < UIParent:GetWidth() and (left + f:GetWidth()) * scale > 0
         and top * scale > 0 and (top - f:GetHeight()) * scale < UIParent:GetHeight()
 end
+S.WindowOnScreen = WindowOnScreen
 
 -- gear not found under its key: its versions looked up by name, once (the cheapest one is searched next)
 local function FindByName(id)
@@ -862,6 +1026,11 @@ local function LiveStep()
     if live.browseFor and now - live.browseAt < 10 then return end
     local id = list[turn]
     local key = S.KeyFor(id)
+    if not key then
+        -- a version whose key isn't known yet: it rests
+        live.rest[id], live.turn, live.sentAt = GetTime() + 120, turn, now
+        return
+    end
     S.sending = true
     local ok = pcall(AH.SendSearchQuery, key, PriceSort(), false)
     S.sending = false
@@ -911,17 +1080,23 @@ function S.LiveState()
 end
 
 -- the answer to our live search; true when it was one. commodity: stackable goods have one key, so
--- nothing under it means none listed; gear is listed under a key per version (item level, "of the Bear"...)
-local function LiveAnswer(itemID, it, n, full, commodity)
-    if not (live.waiting and live.id == itemID) then return false end
+-- nothing under it means none listed; gear is listed under a key per version (item level, "of the Bear"...).
+-- asked: the key searched (the item, or a version of it), acc: all that was read (the item and its versions)
+local function LiveAnswer(itemID, it, n, full, commodity, asked, acc)
+    local target = live.id
+    if not (live.waiting and (target == itemID or (asked and target == asked))) then return false end
     live.waiting = false
+    local version = FT.Var and FT.Var.Is(target)
     if n > 0 then
-        SaveItem(itemID, it, n, full, "live")
-    elseif full and commodity then
-        -- none listed any more
-        FT.Hist.Gone(itemID, time(), "live")
-        FT.Hist.SetBook(itemID, { t = time(), levels = {}, auctions = 0, qty = 0, sellers = 0, source = "live" })
-        FT.Sales.Observe(itemID, {}, time(), false, "search")
+        if acc then SaveAnswer(itemID, asked, it, n, full, acc, "live", target) else SaveItem(itemID, it, n, full, "live") end
+    elseif full and (commodity or version) then
+        -- none listed any more (of a version searched by its own key: none of that version)
+        FT.Hist.Gone(target, time(), "live")
+        FT.Hist.SetBook(target, { t = time(), levels = {}, auctions = 0, qty = 0, sellers = 0, source = "live" })
+        FT.Sales.Observe(target, {}, time(), false, "search")
+    elseif version then
+        live.rest[target] = GetTime() + 120
+        return true
     else
         -- gear with nothing under this key (that version sold, or it is listed under a key we don't know):
         -- what we know stays; its versions are looked up by name once, else it rests for two minutes
@@ -929,9 +1104,9 @@ local function LiveAnswer(itemID, it, n, full, commodity)
         if not FindByName(itemID) then live.rest[itemID] = GetTime() + 120 end
         return true
     end
-    live.answered[itemID] = GetTime()
-    FT.Market.Touch(itemID)
-    FT.Fire("FT_LIVE_UPDATED", itemID)
+    live.answered[target] = GetTime()
+    FT.Market.Touch(target)
+    FT.Fire("FT_LIVE_UPDATED", target)
     return true
 end
 
@@ -956,8 +1131,9 @@ end
 local function OnItemKey(itemKey)
     if type(itemKey) ~= "table" or not itemKey.itemID then return end
     local itemID = itemKey.itemID
-    local it, n, full = ReadItemKey(itemKey)
-    if S.mode == "mine" and S.current == itemID and S.waiting then
+    local it, n, full, acc, asked = ReadItemKey(itemKey)
+    -- "my items" asked for the item, or for a version of it (gear you have: by its own key)
+    if S.mode == "mine" and S.waiting and (S.current == itemID or S.current == asked) then
         S.waiting = false
         if not full and n < MaxRows() then
             S.wantMore, S.moreKind, S.moreKey = true, "item", itemKey
@@ -968,11 +1144,11 @@ local function OnItemKey(itemKey)
             if S.stage == "key" then return TryByName() end
             return ItemDone(false)
         end
-        SaveItem(itemID, it, n, full, "mine")
+        SaveAnswer(itemID, asked, it, n, full, acc, "mine", S.current)
         return ItemDone(true)
     end
-    if LiveAnswer(itemID, it, n, full, false) then return end
-    if n > 0 then SaveItem(itemID, it, n, full, "search") end
+    if LiveAnswer(itemID, it, n, full, false, asked, acc) then return end
+    if n > 0 then SaveAnswer(itemID, asked, it, n, full, acc, "search", nil) end
 end
 
 -- the browse list changed: our full scan, our search by name, or your own search
@@ -1017,11 +1193,12 @@ local function OnBrowse(added)
         end
         return
     end
-    -- what you searched yourself: the lowest price of every item in the list
+    -- what you searched yourself: the lowest price of every item in the list (and of its versions apart)
     local sum = S.NewSummary()
     S.AddBrowse(sum, results)
     local t = time()
     for id, e in pairs(sum.items) do FT.Hist.Observe(id, e.p, e.q, nil, t, "search") end
+    ObserveVersions(sum, t, "search")
 end
 
 frame:SetScript("OnEvent", function(_, event, ...)
@@ -1054,6 +1231,10 @@ local EVENTS = {
 -- Searches that aren't ours
 ---------------------------------------------------------------------------
 local hooked = false
+-- the searches whose answer is a new browse list (the game's favorites and a list of items too: the auction house
+-- window searches its favorites when it opens and on its star button)
+local REPLACES_BROWSE = { SendBrowseQuery = true, SearchForFavorites = true, SearchForItemKeys = true,
+    ReplicateItems = true }
 local function HookSearches()
     if hooked or not Modern() then return end
     hooked = true
@@ -1064,7 +1245,7 @@ local function HookSearches()
             -- yours (or another addon's) first: ours goes on a few seconds after the last one
             S.pausedUntil = GetTime() + 4
             S.waiting, S.wantMore = false, false
-        elseif S.mode == "full" and not S.deep and (name == "SendBrowseQuery" or name == "ReplicateItems") then
+        elseif S.mode == "full" and not S.deep and REPLACES_BROWSE[name] then
             -- the browse list we read is replaced
             S.Stop("other")
         end

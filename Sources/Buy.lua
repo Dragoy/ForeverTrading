@@ -1,7 +1,11 @@
 -- ForeverTrading: buying from the order book, at the auction house.
 --  * Stackable goods: the server is asked what that many of the cheapest cost right now; you see its exact
---    price (and a warning when it is dearer than the book showed, or changed meanwhile) and confirm.
---  * Gear: the cheapest auction of exactly that version with a buyout (not yours) is found; you confirm it.
+--    price (and a warning when it is dearer than the book showed, or changed meanwhile) and confirm. As the game's
+--    own window, no more than others sell (your own lots can't be bought, and the book may be a little old).
+--  * Gear: the cheapest auction of exactly that version with a buyout (not yours) is found; you confirm it. Nothing
+--    under the key known for it (that version sold out since the scan): the item is looked up by name, its cheapest
+--    key searched.
+-- A purchase that fails is kept (FT.db.buyLog, the last 20) for a report.
 -- Nothing is bought without your click on the question that shows the server's price. One purchase at a time;
 -- a purchase made in the game's own window (or by another addon) meanwhile makes ours step aside; a purchase
 -- the server doesn't answer is dropped after a while.
@@ -31,9 +35,58 @@ local function PriceSort()
     return { { sortOrder = order, reverseSort = false } }
 end
 
+-- a failed purchase kept for a report: what was asked, what the game knew, why (the last 20)
+local function Log(p, why, extra)
+    if not (FT.db and p) then return end
+    FT.db.buyLog = FT.db.buyLog or {}
+    local log = FT.db.buyLog
+    local k = type(p.key) == "table" and p.key or nil
+    local e = { t = time(), item = p.itemID, kind = p.kind, qty = p.qty, asked = p.asked, why = why,
+        key = k and ((k.itemLevel or 0) .. ":" .. (k.itemSuffix or 0)) or nil, how = p.how, byName = p.byName or nil }
+    for name, v in pairs(extra or {}) do e[name] = v end
+    log[#log + 1] = e
+    while #log > 20 do table.remove(log, 1) end
+end
+B.Log = Log
+
+-- A price as the auction house takes it: whole silver where it takes no copper (as the game's window rounds it)
+local function Sanitize(price)
+    local copper = not (AH and AH.SupportsCopperValues) or AH.SupportsCopperValues()
+    if copper then return math.ceil(price) end
+    return math.ceil(price / 100) * 100
+end
+
+-- What the game's own window would buy of a stackable good: the cheapest `qty` not of yours, by the search results the
+-- game has for it (counted as its window counts them). got, cost of them, all others sell, whether the results are
+-- complete; nil: the game has no results for it
+function B.Available(itemID, qty)
+    if not (AH and AH.HasSearchResults and AH.MakeItemKey and AH.GetNumCommoditySearchResults
+        and AH.GetCommoditySearchResultInfo) then return nil end
+    local ok, has = pcall(AH.HasSearchResults, AH.MakeItemKey(itemID))
+    if not (ok and has) then return nil end
+    local left, got, cost, all = qty or 0, 0, 0, 0
+    for i = 1, AH.GetNumCommoditySearchResults(itemID) or 0 do
+        local r = AH.GetCommoditySearchResultInfo(itemID, i)
+        if r and r.quantity and r.unitPrice then
+            local free = r.quantity - (r.numOwnerItems or 0)
+            if free > 0 then
+                all = all + free
+                if left > 0 then
+                    local take = math.min(free, left)
+                    got, cost, left = got + take, cost + take * r.unitPrice, left - take
+                end
+            end
+        end
+    end
+    local full = not AH.HasFullCommoditySearchResults or AH.HasFullCommoditySearchResults(itemID)
+    return got, cost, all, full and true or false
+end
+
 -- Stackable goods are bought by quantity (the cheapest first), gear one auction at a time.
 -- nil: not known yet (the game is loading the item) - it is asked for.
 function B.IsCommodity(itemID)
+    -- an item's version (Variants.lua): gear, bought one auction at a time
+    if FT.Var and FT.Var.Is(itemID) then return false end
     if AH and AH.MakeItemKey and AH.GetItemKeyInfo then
         local ok, info = pcall(AH.GetItemKeyInfo, AH.MakeItemKey(itemID))
         if ok and type(info) == "table" and info.isCommodity ~= nil then return info.isCommodity end
@@ -138,26 +191,59 @@ function B.Start(itemID, qty, expectedUnit)
     local p
     if commodity then
         p = { kind = "commodity", itemID = itemID, qty = qty, expected = expectedUnit }
+        -- as the game's window: no more than others sell now (the server refuses more - "the price isn't available")
+        local got, cost, all, full = B.Available(itemID, qty)
+        local unit
+        if got then
+            if got == 0 and full then
+                FT.Print(L["None of it for sale by others right now (your own lots can't be bought)."])
+                Log(p, "none", { all = all })
+                return false
+            end
+            if got < qty and full then p.asked, qty, p.qty = qty, got, got end
+            if got >= qty and got > 0 then
+                unit = Sanitize(cost / got)
+                p.expected = p.expected or unit
+            end
+        end
         pending = p
         Arm(p)
         ourCallAt = GetTime()
-        if not pcall(Game.StartCommoditiesPurchase, itemID, qty) then
+        -- the unit price as the game's window gives it (when the game's results tell it)
+        local ok
+        if unit then ok = pcall(Game.StartCommoditiesPurchase, itemID, qty, unit)
+        else ok = pcall(Game.StartCommoditiesPurchase, itemID, qty) end
+        if not ok then
             pending = nil
             FT.Print(L["The purchase didn't go through."])
+            Log(p, "call")
             return false
         end
     else
         local S = FT.Scanner
-        local key = S.KeyFor(itemID)
-        p = { kind = "item", itemID = itemID, qty = 1, expected = expectedUnit, key = key }
+        local key, how = S.KeyFor(itemID)
+        p = { kind = "item", itemID = itemID, qty = 1, expected = expectedUnit, key = key, how = how }
+        -- a version of an item: only that version (its suffix) when looked up by name
+        if FT.Var and FT.Var.Is(itemID) then p.base, p.suffix = FT.Var.Base(itemID), FT.Var.Suffix(itemID) end
         pending = p
         Arm(p)
+        if not key then
+            -- a version whose item level isn't known yet: by name
+            if not B.ByName(p) then
+                pending = nil
+                FT.Print(L["No auction of it to buy out right now."])
+                Log(p, "nokey")
+                return false
+            end
+            return true
+        end
         S.sending = true
         local ok = pcall(AH.SendSearchQuery, key, PriceSort(), false)
         S.sending = false
         if not ok then
             pending = nil
             FT.Print(L["The purchase didn't go through."])
+            Log(p, "call")
             return false
         end
     end
@@ -191,6 +277,10 @@ FT.On("COMMODITY_PRICE_UPDATED", function(unit, total)
     else
         text = text .. Dearer(p, unit)
     end
+    -- fewer than you asked for: as many as others sell now
+    if p.asked then
+        text = text .. "\n\n" .. FT.C("accent", string.format(L["Only %s for sale by others now (you asked for %s)."], FT.Num(p.qty), FT.Num(p.asked)))
+    end
     Ask(p, text, changed)
     -- the server's price holds for a while: when it runs out, the question goes
     if AH.GetQuoteDurationRemaining then
@@ -213,7 +303,18 @@ FT.On("COMMODITY_PRICE_UNAVAILABLE", function()
     if not (p and p.kind == "commodity") then return end
     pending = nil
     FT.UI.CloseConfirm(p)
-    FT.Print(L["The price isn't available any more: the lots changed. Try again."])
+    -- how many others sell now, as the game knows it: fewer than asked - said so
+    local _, _, all, full = B.Available(p.itemID, p.qty)
+    if all and full and all < p.qty then
+        if all > 0 then
+            FT.Print(string.format(L["Only %s of it for sale by others right now (your own lots can't be bought): buy that many or fewer."], FT.Num(all)))
+        else
+            FT.Print(L["None of it for sale by others right now (your own lots can't be bought)."])
+        end
+    else
+        FT.Print(L["The price isn't available any more: the lots changed. Try again."])
+    end
+    Log(p, "unavailable", { all = all, full = full })
     if FT.ahOpen then FT.Scanner.LiveNow(p.itemID) end
 end)
 
@@ -228,6 +329,7 @@ FT.On("COMMODITY_PURCHASE_FAILED", function()
     local p = pending
     if not (p and p.kind == "commodity" and p.confirmed) then return end
     FT.Print(L["The purchase didn't go through."])
+    Log(p, "failed")
     Done(true)
 end)
 
@@ -239,25 +341,58 @@ local function SameKey(a, b)
         and (a.itemSuffix or 0) == (b.itemSuffix or 0) and (a.battlePetSpeciesID or 0) == (b.battlePetSpeciesID or 0)
 end
 
+-- Nothing to buy under the key known for it (that version sold since the scan, or a key not of its listings): the
+-- item looked up by name, as you would in the game's window - its cheapest key with a buyout searched next. Not while
+-- a scan reads the browse list, nor with the game's window on the screen (its list is yours). true: asked.
+function B.ByName(p)
+    local S = FT.Scanner
+    if p.byName or (S.Running and S.Running()) or (S.WindowOnScreen and S.WindowOnScreen()) then return false end
+    local name = FT.Name(p.base or p.itemID)
+    if not (name and AH.SendBrowseQuery) then return false end
+    p.byName, p.tried = true, p.tried or {}
+    if p.key then p.tried[#p.tried + 1] = p.key end
+    S.sending = true
+    local ok = pcall(AH.SendBrowseQuery, { searchString = name, sorts = PriceSort(), filters = {}, itemClassFilters = {} })
+    S.sending = false
+    if not ok then return false end
+    p.browsing = true
+    Arm(p)
+    return true
+end
+
+local function NoneToBuy(p, n, skipped)
+    pending = nil
+    if n > 0 and skipped >= n then
+        FT.Print(L["Its auctions right now are yours or bid-only: none to buy out."])
+    else
+        FT.Print(L["No auction of it to buy out right now."])
+    end
+    Log(p, "noauction", { n = n, skipped = skipped })
+end
+
 local function OnItemResults(itemKey)
     local p = pending
-    if not (p and p.kind == "item" and not p.asking and not p.confirmed) or not SameKey(itemKey, p.key) then return end
+    if not (p and p.kind == "item" and not p.asking and not p.confirmed and not p.browsing) or not SameKey(itemKey, p.key) then
+        return
+    end
     local n = AH.GetNumItemSearchResults and AH.GetNumItemSearchResults(itemKey) or 0
-    local best
+    local best, skipped = nil, 0
     for i = 1, n do
         local info = AH.GetItemSearchResultInfo(itemKey, i)
-        -- one item with a buyout, not yours: buyoutAmount is its whole price
-        if info and info.auctionID and info.buyoutAmount and info.buyoutAmount > 0 and (info.quantity or 1) == 1
-            and not info.containsOwnerItem and not info.containsAccountItem
-            and (not best or info.buyoutAmount < best.buyoutAmount) then
-            best = info
+        -- with a buyout, not yours - an auction of several copies too (a posting of several is one auction on WoW Forever:
+        -- the game's window buys it with its buyout, as here)
+        if info and info.auctionID and info.buyoutAmount and info.buyoutAmount > 0
+            and not info.containsOwnerItem and not info.containsAccountItem then
+            if not best or info.buyoutAmount < best.buyoutAmount then best = info end
+        else
+            skipped = skipped + 1
         end
     end
     local full = not AH.HasFullItemSearchResults or AH.HasFullItemSearchResults(itemKey)
     if not best then
         if full then
-            FT.Print(L["No auction of it to buy out right now."])
-            pending = nil
+            -- nothing under this key: by name once (another version, a key the scan didn't know)
+            if not B.ByName(p) then NoneToBuy(p, n, skipped) end
         end
         return -- more results may come
     end
@@ -276,6 +411,44 @@ end
 FT.On("ITEM_SEARCH_RESULTS_UPDATED", OnItemResults)
 FT.On("ITEM_SEARCH_RESULTS_ADDED", OnItemResults)
 
+-- the item looked up by name: its cheapest key with listings (a version bought: that version's), not one tried
+local function OnBrowse()
+    local p = pending
+    if not (p and p.kind == "item" and p.browsing) then return end
+    local id = p.base or p.itemID
+    local best
+    for _, r in ipairs((AH.GetBrowseResults and AH.GetBrowseResults()) or {}) do
+        local k = r.itemKey
+        if k and k.itemID == id and r.minPrice and r.minPrice > 0 and (not p.suffix or (k.itemSuffix or 0) == p.suffix) then
+            local tried = false
+            for _, t in ipairs(p.tried or {}) do
+                if SameKey(t, k) then tried = true end
+            end
+            if not tried and (not best or r.minPrice < best.minPrice) then best = r end
+        end
+    end
+    if not best then
+        if not AH.HasFullBrowseResults or AH.HasFullBrowseResults() then
+            p.browsing = false
+            NoneToBuy(p, 0, 0)
+        end
+        return
+    end
+    p.browsing, p.key = false, best.itemKey
+    Arm(p)
+    local S = FT.Scanner
+    S.sending = true
+    local ok = pcall(AH.SendSearchQuery, p.key, PriceSort(), false)
+    S.sending = false
+    if not ok then
+        pending = nil
+        FT.Print(L["The purchase didn't go through."])
+        Log(p, "call")
+    end
+end
+FT.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", OnBrowse)
+FT.On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", OnBrowse)
+
 FT.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(auctionID)
     local p = pending
     if not (p and p.kind == "item" and p.confirmed) then return end
@@ -284,10 +457,11 @@ FT.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(auctionID)
     Done(true)
 end)
 
-FT.On("AUCTION_HOUSE_SHOW_ERROR", function()
+FT.On("AUCTION_HOUSE_SHOW_ERROR", function(code)
     local p = pending
     if not (p and p.kind == "item" and p.confirmed) then return end
     FT.Print(L["The purchase didn't go through."])
+    Log(p, "error", { code = code })
     Done(true)
 end)
 

@@ -71,28 +71,56 @@ end
 
 -- At once, before the server's list comes: an auction cancelled goes, one posted comes (the list read after
 -- puts it all right).
+-- taken off (cancelled): its part still up goes; a part of it sold stays (its gold comes by mail)
 function O.Remove(auctionID)
     if not (list and auctionID) then return end
     for i = #list, 1, -1 do
-        if list[i].auctionID == auctionID then table.remove(list, i) end
+        if list[i].auctionID == auctionID and not list[i].sold then table.remove(list, i) end
     end
     FT.Fire("FT_OWNED_CHANGED")
+end
+
+-- An auction's row on the page. A posting of several copies is one auction on WoW Forever, and a buyer may take one
+-- of them: the part sold and the part still up then have one number (two rows of the server's list) - each its own
+-- row, chosen and cancelled apart (chosen by its number alone, the sold part came first and took the other's
+-- buttons: "sold", nothing to cancel). One just posted (no number yet): its own.
+local newSeq = 0
+function O.RowKey(a)
+    if not a then return nil end
+    local id = a.auctionID and tostring(a.auctionID) or ("new" .. tostring(a.seq or 0))
+    return a.sold and (id .. ":sold") or id
+end
+
+-- The price key of an auction's item: gear by its version ("of the Monkey": Variants.lua) - the auction house's key of
+-- it, else its link's name (an auction read before 1.1.7, or one just posted); a version not known: the item's
+function O.Key(a)
+    if a.pkey then return a.pkey end
+    if FT.Var and a.link and FT.Var.Equipment(a.itemID) then
+        local key, known = FT.Var.FromLink(a.link)
+        if known and key and FT.Var.Base(key) == a.itemID then
+            a.pkey = key
+            return key
+        end
+    end
+    return a.itemID
 end
 
 -- a = { auctionID, itemID, link, qty, unit, seconds }: counted from now
 function O.Add(a)
     a.at = time()
+    newSeq = newSeq + 1
+    a.seq = newSeq
     list = list or {}
     readAt = readAt or a.at
     table.insert(list, 1, a)
     FT.Fire("FT_OWNED_CHANGED")
 end
 
--- your own lots of an item: unit price -> how many
-local function MineOf(itemID)
+-- your own lots of an item (or of its version: key): unit price -> how many
+local function MineOf(key)
     local mine = {}
     for _, b in ipairs((O.List())) do
-        if b.itemID == itemID and b.unit and not b.sold then
+        if O.Key(b) == key and b.unit and not b.sold then
             local u = math.ceil(b.unit)
             mine[u] = (mine[u] or 0) + (b.qty or 1)
         end
@@ -105,9 +133,11 @@ end
 -- when no price is known
 function O.Competition(a)
     if a.sold or not a.unit then return nil end
-    local p, t, _, _, gone = FT.Price(a.itemID)
-    local mine = MineOf(a.itemID)
-    local book = FT.Hist.Book(a.itemID)
+    -- gear against the other lots of its own version (another version is another price)
+    local key = O.Key(a)
+    local p, t, _, _, gone = FT.Price(key)
+    local mine = MineOf(key)
+    local book = FT.Hist.Book(key)
     if book and book.levels and #book.levels > 0 and book.source ~= "mastercraft" and (book.t or 0) >= (t or 0) - 600 then
         local ours, low, ahead = math.ceil(a.unit), nil, 0
         for _, lv in ipairs(book.levels) do
@@ -159,7 +189,7 @@ function O.Advice(a)
     local low, c = O.Undercut(a)
     if not low then return nil end
     local target = low - 1
-    local s = FT.An.Stats(a.itemID)
+    local s = FT.An.Stats(O.Key(a))
     local vendor = FT.SellPriceKnown(a.itemID)
     if (vendor and target * (1 - FT.Cut()) < vendor) or (s.fair and target < s.fair * 0.8) then
         return { kind = "low", target = target, text = string.format(L["Under the lowest would be %s: far under its fair price (or the vendor's). Rather wait for the cheap lots to go, or let yours run out."], FT.Money(target, "short")) }
@@ -267,7 +297,7 @@ FT.On("FT_SCAN_DONE", SoonTell)
 FT.On("FT_LIVE_UPDATED", function(itemID)
     if not list then return end
     for _, a in ipairs(list) do
-        if a.itemID == itemID then return SoonTell() end
+        if a.itemID == itemID or O.Key(a) == itemID then return SoonTell() end
     end
 end)
 
@@ -316,9 +346,17 @@ FT.On("OWNED_AUCTIONS_UPDATED", function()
             -- a stackable good's buyout is per unit; anything else's is for the auction
             local unit = a.buyoutAmount
             if unit and not IsCommodity(a.itemKey) and qty > 1 then unit = unit / qty end
+            -- gear by its version: the auction's own key tells it (and its link the version's name)
+            local pkey
+            if FT.Var and (a.itemKey.itemSuffix or 0) ~= 0 then
+                pkey = FT.Var.FromItemKey(a.itemKey)
+                local shown = FT.Var.Shown(a.itemLink)
+                if shown then FT.Var.Learn(a.itemKey.itemID, a.itemKey.itemSuffix, shown, a.itemKey.itemLevel) end
+            end
             out[#out + 1] = {
                 auctionID = a.auctionID, itemID = a.itemKey.itemID, link = a.itemLink, qty = qty, unit = unit,
                 bid = a.bidAmount, timeLeft = a.timeLeft, seconds = a.timeLeftSeconds, sold = a.status == sold,
+                pkey = pkey,
             }
         end
     end
@@ -331,7 +369,8 @@ FT.On("OWNED_AUCTIONS_UPDATED", function()
     O.wanted = nil
     if w and GetTime() - w.at < 15 then
         for _, a in ipairs(out) do
-            if a.auctionID == w.auctionID then
+            -- its part still up (a part of it sold has the same number)
+            if a.auctionID == w.auctionID and not a.sold then
                 O.Cancel(a)
                 return
             end

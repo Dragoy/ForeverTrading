@@ -72,10 +72,16 @@ function H.UniverseSize()
     return H.universeSize or 0
 end
 
+-- an item's version (Variants.lua: a negative key): as the item itself
+local function ItemOf(key)
+    if type(key) == "number" and key < 0 and FT.Var then return FT.Var.Base(key) end
+    return key
+end
+
 function H.Tracked(itemID)
     if FT.S.trackAll then return true end
     if not universe then H.RebuildUniverse() end
-    return universe[itemID] == true
+    return universe[ItemOf(itemID)] == true
 end
 
 function H.EachTracked(fn)
@@ -376,10 +382,12 @@ function H.TakeChanged(name)
     return f.ids, f.n, f.all
 end
 
--- one item changed for one page (name), or for all of them (name nil)
+-- one item changed for one page (name), or for all of them (name nil); a version (a negative key) only for the item
+-- stats - the market and the deals list items, not their versions
 function H.MarkChanged(name, itemID)
+    local version = type(itemID) == "number" and itemID < 0
     for key, f in pairs(follows) do
-        if (name == nil or key == name) and not f.all and not f.ids[itemID] then
+        if (name == nil or key == name) and not (version and key ~= "stats") and not f.all and not f.ids[itemID] then
             f.n = f.n + 1
             if f.n > FOLLOW_MAX then f.all, f.ids = true, {} else f.ids[itemID] = true end
         end
@@ -427,17 +435,20 @@ function H.Observe(itemID, p, q, n, t, source, sl)
     end
 end
 
--- the prices seen since `since` (the newest of each item): fn(itemID, price, listed, t)
+-- the prices seen since `since` (the newest of each item; not of its versions): fn(itemID, price, listed, t)
 function H.EachSince(since, fn)
     local m0 = Minutes(since)
     for itemID in pairs(FT.R().today) do
-        local l = latest[itemID]
-        if l and l.p and l.t >= since then
-            if not l.gone then fn(itemID, l.p, l.q, l.t) end
-        else
-            local tr = Today(itemID)
-            if tr and tr.m >= m0 and not (l and l.gone and l.t >= tr.m * 60 + EPOCH) then
-                fn(itemID, tr.c, tr.q, tr.m * 60 + EPOCH)
+        -- a version (Variants.lua: a negative key) is not given away
+        if type(itemID) == "number" and itemID > 0 then
+            local l = latest[itemID]
+            if l and l.p and l.t >= since then
+                if not l.gone then fn(itemID, l.p, l.q, l.t) end
+            else
+                local tr = Today(itemID)
+                if tr and tr.m >= m0 and not (l and l.gone and l.t >= tr.m * 60 + EPOCH) then
+                    fn(itemID, tr.c, tr.q, tr.m * 60 + EPOCH)
+                end
             end
         end
     end
@@ -487,16 +498,29 @@ function H.Previous(itemID)
     return nil
 end
 
--- every item we have a day candle of
+-- every item we have a day candle of (its versions not: H.EachVersion)
 function H.EachItem(fn)
     local r = FT.R()
     local seen = {}
     for itemID in pairs(r.today) do
         seen[itemID] = true
-        fn(itemID)
+        if type(itemID) == "number" and itemID > 0 then fn(itemID) end
     end
     for itemID in pairs(r.days) do
-        if not seen[itemID] then fn(itemID) end
+        if not seen[itemID] and type(itemID) == "number" and itemID > 0 then fn(itemID) end
+    end
+end
+
+-- every version of an item (Variants.lua: a negative key) we have a day candle of
+function H.EachVersion(fn)
+    local r = FT.R()
+    local seen = {}
+    for key in pairs(r.today) do
+        seen[key] = true
+        if type(key) == "number" and key < 0 then fn(key) end
+    end
+    for key in pairs(r.days) do
+        if not seen[key] and type(key) == "number" and key < 0 then fn(key) end
     end
 end
 
@@ -594,8 +618,10 @@ local function PruneAll()
     if not key or pruned[key] then return end
     pruned[key] = true
     local r = FT.R()
-    local ids = {} -- intraday records: -itemID, day candles: itemID
-    for itemID in pairs(r.snaps) do ids[#ids + 1] = -itemID end
+    -- intraday records, then day candles (an item's versions have negative keys: no sign to tell them apart by)
+    local ids = {}
+    for itemID in pairs(r.snaps) do ids[#ids + 1] = itemID end
+    local snaps = #ids
     for itemID in pairs(r.days) do ids[#ids + 1] = itemID end
     FT.Job("prune", #ids, function(i)
         -- the other house is on now: its own pruning follows
@@ -604,8 +630,7 @@ local function PruneAll()
             return false
         end
         local id = ids[i]
-        if id < 0 then
-            id = -id
+        if i <= snaps then
             local s = H.Snaps(id)
             if s then PruneSnaps(id, s) end
             FlushSnapsOf(id) -- what isn't written yet is kept only in the parsed records
@@ -819,7 +844,7 @@ end
 -- kept whatever "intraday history for every item" says
 local function Matters(itemID)
     if not universe then H.RebuildUniverse() end
-    return universe[itemID] == true
+    return universe[ItemOf(itemID)] == true
 end
 
 -- the last day an item was seen in an auction house's data (`s`: that house's session caches, if any)
@@ -903,12 +928,71 @@ end
 -- Scan log (the whole market after each full scan) and scan times
 ---------------------------------------------------------------------------
 -- in time order (a scan received from someone else may be older than our last one)
+local marketScans -- the log as the pages read it (H.MarketScans): { scans = the log it was made of, n, list }
 function H.LogScan(entry)
     local scans = FT.R().scans
     local i = #scans + 1
     while i > 1 and (scans[i - 1].t or 0) > (entry.t or 0) do i = i - 1 end
     table.insert(scans, i, entry)
     while #scans > 300 do table.remove(scans, 1) end
+    marketScans = nil
+end
+
+local function Median(list)
+    if #list == 0 then return nil end
+    table.sort(list)
+    local m = #list
+    if m % 2 == 1 then return list[(m + 1) / 2] end
+    return (list[m / 2] + list[m / 2 + 1]) / 2
+end
+
+-- The scan log as the pages read it: without the points far off the scans around them (the median of up to 5 on
+-- each side) - fewer than half their items (a scan cut short, a list another search replaced, a part of someone's
+-- scan received: 1.1.6 and before logged those as whole ones) or under a quarter of their value (no whole market's).
+H.PART_ITEMS, H.PART_VALUE = 0.5, 0.25
+function H.MarketScans()
+    local scans = FT.R().scans or {}
+    local n = #scans
+    local c = marketScans
+    if c and c.scans == scans and c.n == n then return c.list end
+    local list = {}
+    for i, s in ipairs(scans) do
+        local items, values = {}, {}
+        for j = math.max(1, i - 5), math.min(n, i + 5) do
+            local o = scans[j]
+            if j ~= i then
+                if o.items and o.items > 0 then items[#items + 1] = o.items end
+                if o.value and o.value > 0 then values[#values + 1] = o.value end
+            end
+        end
+        local mi, mv = Median(items), Median(values)
+        local thin = mi and s.items and s.items < mi * H.PART_ITEMS
+        local cheap = mv and (s.value or 0) < mv * H.PART_VALUE
+        if not (thin or cheap) then list[#list + 1] = s end
+    end
+    marketScans = { scans = scans, n = n, list = list }
+    return list
+end
+
+-- how many items a whole scan of this auction house finds: the median of its last ones (up to 10, of the last 7
+-- days); nil while it has none
+function H.UsualItems()
+    local scans, list, now = H.MarketScans(), {}, time()
+    for i = #scans, 1, -1 do
+        local s = scans[i]
+        if not s.t or now - s.t > 7 * 86400 then break end
+        if s.items and s.items > 0 then list[#list + 1] = s.items end
+        if #list >= 10 then break end
+    end
+    return Median(list)
+end
+
+-- Is a scan of `items` items the whole auction house? Under half of what its scans usually find it is a part (cut
+-- short, or another search's list taken for the whole one): its prices count, but not as a scan of the whole market.
+-- Any is while there are no scans to hold it against. Also: the usual count.
+function H.WholeMarket(items)
+    local usual = H.UsualItems()
+    return usual == nil or (items or 0) >= usual * H.PART_ITEMS, usual
 end
 
 -- a logged scan within a minute of `t` (the same scan heard twice)

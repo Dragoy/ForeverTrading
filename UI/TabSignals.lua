@@ -85,18 +85,20 @@ local function Collect()
     local sell, craft, buy, hold = {}, {}, {}, {}
     local judged, early = 0, 0 -- items with a sell / buy signal, and those without enough history for one
 
-    -- what you own
+    -- what you own (not the items you never sell: FT.IsHidden)
     local rows = FT.Port.Rows()
     for _, h in ipairs(rows) do
-        judged = judged + 1
-        if h.signal == "NODATA" then early = early + 1 end
-        if h.signal == "SELL" then
-            sell[#sell + 1] = { id = h.id, signal = "SELL", strength = h.strength, reason = h.reason,
-                value = FT.Num(h.qty) .. FT.C("dim", " x ") .. FT.Money(h.price, "short"), sortV = h.value * h.strength,
-                tip = string.format(L["You have %s: worth %s"], FT.Num(h.qty), FT.Money(h.value)) }
-        elseif h.signal == "HOLD" then
-            hold[#hold + 1] = { id = h.id, signal = "HOLD", strength = h.strength, reason = h.reason,
-                value = FT.Num(h.qty) .. FT.C("dim", " x ") .. FT.Money(h.price, "short"), sortV = h.value }
+        if not FT.IsHidden(h.id) then
+            judged = judged + 1
+            if h.signal == "NODATA" then early = early + 1 end
+            if h.signal == "SELL" then
+                sell[#sell + 1] = { id = h.id, signal = "SELL", strength = h.strength, reason = h.reason,
+                    value = FT.Num(h.qty) .. FT.C("dim", " x ") .. FT.Money(h.price, "short"), sortV = h.value * h.strength,
+                    tip = string.format(L["You have %s: worth %s"], FT.Num(h.qty), FT.Money(h.value)) }
+            elseif h.signal == "HOLD" then
+                hold[#hold + 1] = { id = h.id, signal = "HOLD", strength = h.strength, reason = h.reason,
+                    value = FT.Num(h.qty) .. FT.C("dim", " x ") .. FT.Money(h.price, "short"), sortV = h.value }
+            end
         end
     end
 
@@ -161,7 +163,10 @@ end
 -- Good deals (FT.Deals): what to buy right now for a profit
 ---------------------------------------------------------------------------
 local dealsView
-local dstate = { kind = "all", age = 21600 }
+-- buy: between the houses, where the deals are bought - "all", "neutral" (Blackwater: sold at your faction's) or
+-- "faction" (sold at Blackwater); kept between sessions (FT.db.dealsBuyAt)
+local dstate = { kind = "all", age = 21600, buy = "all" }
+local BUY_AT = { all = true, neutral = true, faction = true }
 local DEALS_HINT
 local MAX_CHECK = 60 -- items "Check order books" searches at most
 
@@ -310,7 +315,22 @@ local function BuildDeals(p)
     if f.hint.SetWordWrap then f.hint:SetWordWrap(false) end
     DEALS_HINT = L["To a vendor: a sure profit. Resell: the cheap lots of a steady market, listed again near the fair price. Between houses: cheaper at one auction house than the other sells it for."]
     f.hint:SetText(DEALS_HINT)
+    -- between the houses: where you buy - the other house is where it sells (in place of the hint)
+    local saved = FT.db and FT.db.dealsBuyAt
+    dstate.buy = BUY_AT[saved] and saved or "all"
+    f.buyLabel = UI.Text(f, 11, "dim")
+    f.buyLabel:SetPoint("TOPLEFT", 0, -34)
+    f.buyLabel:SetText(L["Buy at:"])
+    f.buy = UI.Segmented(f, { { "all", L["Both"] }, { "neutral", FT.House.Name("neutral") },
+        { "faction", FT.House.Name("faction") } }, function(v)
+        dstate.buy = v
+        if FT.db then FT.db.dealsBuyAt = v end
+        T.RefreshDeals()
+    end, 20)
+    f.buy:SetPoint("LEFT", f.buyLabel, "RIGHT", 6, 0)
+    f.buy:SetValue(dstate.buy)
     local box = UI.Panel(f, "bg1", "line")
+    f.box = box
     box:SetPoint("TOPLEFT", 0, -50)
     box:SetPoint("BOTTOMRIGHT", 0, 0)
     f.list = UI.List(box, {
@@ -349,16 +369,25 @@ local function BuildDeals(p)
     return f
 end
 
--- the deals that pass the view's choices and the search (and how many only their prices' age hides)
+-- between the houses (that view): a deal bought where you chose - the other way it is hidden
+local function BoughtWhereChosen(d)
+    return not (dstate.kind == "HOUSES" and dstate.buy ~= "all" and d.kind == "HOUSES" and d.buyHouse ~= dstate.buy)
+end
+
+-- the deals that pass the view's choices and the search (and how many only their prices' age hides, how many only
+-- the direction chosen between the houses hides)
 local function ShownDeals()
     local list, _, building = FT.Deals.List()
     local matches = FT.NameMatcher(T.search)
     local since = time() - dstate.age
-    local out, noBook, total, older = {}, {}, 0, 0
+    local out, noBook, total, older, otherWay = {}, {}, 0, 0, 0
     local have = {}
     for _, d in ipairs(list) do
         if (dstate.kind == "all" or d.kind == dstate.kind) and (not matches or matches(d.id)) then
-            if d.t >= since or (d.kind == "HOUSES" and FT.Carry.Get(d.id)) then
+            local fresh = d.t >= since or (d.kind == "HOUSES" and FT.Carry.Get(d.id))
+            if not BoughtWhereChosen(d) then
+                if fresh then otherWay = otherWay + 1 end
+            elseif fresh then
                 out[#out + 1] = d
                 total = total + d.profit
                 if d.kind == "HOUSES" then have[d.id] = true end
@@ -372,7 +401,7 @@ local function ShownDeals()
     -- the carry list: what you took on stays on the page (whatever the prices' age), first
     if dstate.kind == "all" or dstate.kind == "HOUSES" then
         for _, d in ipairs(FT.Carry.Rows(have)) do
-            if not matches or matches(d.id) then out[#out + 1] = d end
+            if (not matches or matches(d.id)) and BoughtWhereChosen(d) then out[#out + 1] = d end
         end
         local function Listed(d) return d.kind == "HOUSES" and FT.Carry.Get(d.id) ~= nil end
         local keyed = {}
@@ -383,12 +412,12 @@ local function ShownDeals()
             return keyed[a] < keyed[b]
         end)
     end
-    return out, total, noBook, building, older
+    return out, total, noBook, building, older, otherWay
 end
 
 -- no deals on the page: why (no prices yet, old prices, vendor prices still coming, too little history, the
 -- minimum profit)
-local function WhyNoDeals(older)
+local function WhyNoDeals(older, otherWay)
     if T.search ~= "" then return L["Nothing matches"] end
     local info = FT.Deals.Info()
     if info and info.items == 0 then
@@ -399,6 +428,10 @@ local function WhyNoDeals(older)
         why[#why + 1] = string.format(L["%d more with older prices: choose 24 h, or scan the auction house again."], older)
     elseif info and info.newest and info.newest < time() - dstate.age then
         why[#why + 1] = string.format(L["Newest prices: %s - scan the auction house again."], FT.Ago(info.newest))
+    end
+    if (otherWay or 0) > 0 then
+        local other = dstate.buy == "neutral" and "faction" or "neutral"
+        why[#why + 1] = string.format(L["%d more the other way (bought at %s): choose Both."], otherWay, FT.House.Name(other))
     end
     if FT.Deals.Loading() > 0 then
         why[#why + 1] = L["Vendor prices are still loading: deals to a vendor follow."]
@@ -426,11 +459,25 @@ local function WhyNoDeals(older)
     return table.concat(why, "\n\n")
 end
 
+-- between the houses: where you buy shows in place of the hint, the list a little lower
+local function LayoutDeals(f)
+    local houses = dstate.kind == "HOUSES"
+    if f.housesLayout == houses then return end
+    f.housesLayout = houses
+    f.hint:SetShown(not houses)
+    f.buyLabel:SetShown(houses)
+    f.buy:SetShown(houses)
+    f.box:ClearAllPoints()
+    f.box:SetPoint("TOPLEFT", 0, houses and -56 or -50)
+    f.box:SetPoint("BOTTOMRIGHT", 0, 0)
+end
+
 function T.RefreshDeals()
     local f = dealsView
     if not (f and f:IsShown()) then return end
-    local shown, total, noBook, building, older = ShownDeals()
-    f.list:SetEmptyText((building and #shown == 0) and L["Looking for deals..."] or WhyNoDeals(older))
+    LayoutDeals(f)
+    local shown, total, noBook, building, older, otherWay = ShownDeals()
+    f.list:SetEmptyText((building and #shown == 0) and L["Looking for deals..."] or WhyNoDeals(older, otherWay))
     -- vendor prices still coming: said in place of the hint
     local left = FT.Deals.Loading()
     f.hint:SetText(left > 0 and string.format(L["Loading vendor prices: %s items left - deals to a vendor follow as they come."],

@@ -226,8 +226,9 @@ function M.Row(id)
     return byID[id]
 end
 
--- one item's row again (its live price): the list keeps its place
+-- one item's row again (its live price): the list keeps its place (an item's version has no row: the item's is of any)
 function M.Touch(id)
+    if type(id) ~= "number" or id < 0 then return end
     if building then
         -- the rows are being made: this one again after them
         FT.Hist.MarkChanged("market", id)

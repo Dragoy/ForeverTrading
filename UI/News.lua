@@ -17,6 +17,26 @@ end
 -- start, after the files are read (a table made with them would keep the English)
 local function News()
     local list = {
+        ["v1.1.7"] = {
+            { L["Item versions"], L["Gear with a random enchantment (\"of the Monkey\", \"of Nature Protection\"): each version at its own price - in the portfolio, on the Selling page, in your auctions, on the marks in your bags and in the tooltip (\"any version\" after it). The game tells an item's version at the auction house; one never seen there has no price."]
+                .. Thanks("nabokov93 (git)"),
+                function() FT.Show("portfolio") end },
+            { L["Items you never sell"], L["Selling: right-click an item, or Never sell in its form - it leaves the Selling page, the sell signals and the bag marks (all its versions); the portfolio still counts it. \"Hidden\" above the list shows them, to bring one back."]
+                .. Thanks("kernelplv (git)"),
+                function() FT.Show("sell"); FT.Tabs.sell.SetView("bags") end },
+            { L["Deals between the houses: where you buy"], L["Signals > Deals > Between houses > Buy at: only the deals bought at Blackwater (to sell at your faction's), or only those bought at your faction's (to sell at Blackwater). Kept between sessions."]
+                .. Thanks("limonlim (git)"),
+                function() FT.Show("signals"); FT.Tabs.signals.SetView("deals"); FT.Tabs.signals.SetDealKind("HOUSES") end },
+            { L["Search by Shift+click"], L["Shift+click an item - in your bags, a profession window, a chat link - and its name goes into the Market's search box, as at the game's auction house. The calculator, when open, takes it first; with the game's auction house window on screen, click into the search box first."],
+                function() FT.Show("market") end },
+            { L["Market overview"], L["A scan that read only a part of the auction house (cut short, or another search's list in its way) no longer drops the chart of listed value to nothing: its prices are kept, but it doesn't count as a whole scan. The Listed value card counts items when a scan has no auction count."]
+                .. Thanks("nabokov93 (git)"),
+                function() FT.Show("market"); FT.Tabs.market.ClearSelection() end },
+            { L["Buying and posting"], L["Buying takes no more than others sell (your own lots can't be bought), as the game's window does; gear whose version sold out is looked up by name; auctions of several copies are bought too. Posting: the versions of an item in your bags are each a row at its own price; of a posting of several, when one was bought, the rest can be taken off."],
+                function() FT.Show("sell"); FT.Tabs.sell.SetView("bags") end },
+            { L["Fixes"], L["The FT tab on the auction house window: short, at the end of the row (after other addons' tabs) and no longer in the window's own list of tabs - that made the game block using items from your bags (learning a recipe, eating). A right-click on a bag item with ForeverTrading in place of the auction house window opens it on the Selling page; a blocked action is named in chat."],
+                nil },
+        },
         ["v1.1.6"] = {
             { L["Waylaid crates"], L["A waylaid crate's tooltip colours each set by its cost - green the cheapest, orange a little dearer, red the rest - with the cost after it, in every language of the game. Settings > General turns it off."],
                 function() FT.Show("settings") end },

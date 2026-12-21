@@ -135,46 +135,127 @@ local function TipAH(self)
     GameTooltip:Show()
 end
 
--- the text of the button (with how far a scan got)
+-- the text of the button (with how far a scan got): short - "FT" - for the row of tabs has room for few (other addons'
+-- tabs too) and a long name overran its own tab; the whole name is in its tooltip
 local function AHLabel()
     local frac = FT.Scanner.Running() and FT.Scanner.Progress()
-    return frac and string.format("ForeverTrading  %d%%", math.floor(frac * 100)) or "ForeverTrading"
+    return frac and string.format("FT %d%%", math.floor(frac * 100)) or "FT"
 end
 
--- The modern auction house: a tab in the row of its tabs, the game's own look. With Auctionator its tab
--- library places it after Auctionator's tabs; without it we put it after the game's last tab.
-local function BuildAHTab(ah)
-    local tab
-    local lib = LibStub and LibStub("LibAHTab-1-0", true)
-    if lib and lib.CreateTab then
-        local ok = pcall(function()
-            if not lib:DoesIDExist("ForeverTrading") then
-                local holder = CreateFrame("Frame", nil, ah)
-                lib:CreateTab("ForeverTrading", holder, "ForeverTrading")
-            end
-            tab = lib:GetButton("ForeverTrading")
-        end)
-        if not ok then tab = nil end
-    end
-    if not tab then
-        local ok, made = pcall(CreateFrame, "Button", "ForeverTradingAHTab", ah, "AuctionHouseFrameDisplayModeTabTemplate")
-        if not ok or not made then return nil end
-        tab = made
-        tab:SetText("ForeverTrading")
-        -- after the game's last tab (the template may have put ours in that list already: not after itself)
-        local last
-        for i = #(ah.Tabs or {}), 1, -1 do
-            local t = ah.Tabs[i]
-            if t and t ~= tab and t.IsShown and t:IsShown() then
-                last = t
-                break
+-- The row of tabs under the game's auction house window: its own (its Tabs list) and other addons' - each in a frame
+-- of its own on the window with a Tabs list (the game's tab template fills its parent's Tabs): ForeverNet's, the
+-- LibAHTab library's (TradeSkillMaster's, Auctionator's). Shown ones, ours left out. No tab of ours in the window's
+-- own list: an addon's entry there taints the window (the game then blocks actions after it).
+local function RowTabs(ah, mine)
+    local out, seen = {}, {}
+    local function Add(list)
+        if type(list) ~= "table" then return end
+        for _, t in ipairs(list) do
+            if type(t) == "table" and t ~= mine and not seen[t] and t.IsShown and t:IsShown() then
+                seen[t] = true
+                out[#out + 1] = t
             end
         end
+    end
+    Add(ah.Tabs)
+    local holder = mine and mine.GetParent and mine:GetParent()
+    if ah.GetChildren then
+        for _, child in ipairs({ ah:GetChildren() }) do
+            if child ~= holder and type(child) == "table" and type(child.Tabs) == "table" then Add(child.Tabs) end
+        end
+    end
+    return out
+end
+
+-- the tab of `row` (a set) a region hangs on - through the frames between (LibAHTab's tabs hang on a frame of its
+-- own, anchored to the game's last tab); nil: none
+local function AnchorTab(region, row)
+    local r = region
+    for _ = 1, 6 do
+        if not (r and r.GetPoint) then return nil end
+        local ok, _, rel = pcall(r.GetPoint, r, 1)
+        if not ok or type(rel) ~= "table" then return nil end
+        if row[rel] then return rel end
+        r = rel
+    end
+    return nil
+end
+
+-- The tab ours goes after: the end of the row - from the game's last tab along the tabs hung one after another (where
+-- several hang on one tab, the farthest end: by where they end on the screen, else by how many tabs); never through
+-- ours (a tab hung after ours is no place for ours: no loop)
+function FT.AHRowEnd(ah, mine)
+    local tabs = RowTabs(ah, mine)
+    local set = {}
+    for _, t in ipairs(tabs) do set[t] = true end
+    if mine then set[mine] = true end
+    local after = {}
+    for _, t in ipairs(tabs) do
+        local to = AnchorTab(t, set)
+        if to and to ~= t then
+            after[to] = after[to] or {}
+            table.insert(after[to], t)
+        end
+    end
+    local start
+    for i = #(ah.Tabs or {}), 1, -1 do
+        local t = ah.Tabs[i]
+        if type(t) == "table" and t ~= mine and t.IsShown and t:IsShown() then
+            start = t
+            break
+        end
+    end
+    if not start then return nil end
+    local ends, guard = {}, { [start] = true }
+    local function Walk(t, depth)
+        local went = false
+        for _, n in ipairs(after[t] or {}) do
+            if n ~= mine and not guard[n] and depth < 30 then
+                guard[n], went = true, true
+                Walk(n, depth + 1)
+            end
+        end
+        if not went then ends[#ends + 1] = { tab = t, depth = depth } end
+    end
+    Walk(start, 0)
+    local best, byScreen = nil, true
+    for _, e in ipairs(ends) do
+        local ok, right = pcall(e.tab.GetRight, e.tab)
+        e.right = ok and type(right) == "number" and right or nil
+        if not e.right then byScreen = false end
+    end
+    for _, e in ipairs(ends) do
+        if not best or (byScreen and e.right > best.right) or (not byScreen and e.depth > best.depth) then best = e end
+    end
+    return best and best.tab or start
+end
+
+-- ours after the end of the row (looked at again and again while the window shows: other addons add theirs later)
+local function PlaceAHTab(tab, ah)
+    local last = FT.AHRowEnd(ah, tab)
+    local ok, _, current = pcall(tab.GetPoint, tab, 1)
+    if not ok then current = nil end
+    if last then
+        if current == last then return end
         tab:ClearAllPoints()
-        if not (last and pcall(tab.SetPoint, tab, "TOPLEFT", last, "TOPRIGHT", 3, 0)) then
-            tab:SetPoint("TOPRIGHT", ah, "BOTTOMRIGHT", -4, 2)
-        end
+        if pcall(tab.SetPoint, tab, "TOPLEFT", last, "TOPRIGHT", 3, 0) then return end
+    elseif current == ah then
+        return
     end
+    tab:ClearAllPoints()
+    tab:SetPoint("TOPRIGHT", ah, "BOTTOMRIGHT", -4, 2)
+end
+
+-- The modern auction house: a tab at the end of its row of tabs, the game's look - in a frame of our own (its template
+-- puts it in its parent's Tabs list), never in the window's own list
+local function BuildAHTab(ah)
+    local holder = CreateFrame("Frame", nil, ah)
+    holder:SetAllPoints(ah)
+    local ok, tab = pcall(CreateFrame, "Button", "ForeverTradingAHTab", holder, "AuctionHouseFrameTabTemplate")
+    if not ok or not tab then return nil end
+    tab:SetText(AHLabel())
+    PlaceAHTab(tab, ah)
+    tab.Place = function(self) PlaceAHTab(self, ah) end
     -- it opens our window; it never becomes the auction house's chosen tab
     tab:SetScript("OnClick", function(self)
         ToggleFromAH()
@@ -194,7 +275,7 @@ end
 
 -- The classic auction house (or no tab template): our own button
 local function BuildAHPlainButton(ah)
-    local b = UI.Button(ah, "ForeverTrading", 10, 22, "default", ToggleFromAH)
+    local b = UI.Button(ah, AHLabel(), 10, 22, "default", ToggleFromAH)
     b.style = { bg = "bg0", bgA = 0.92, hover = "bg2", hoverA = 1, text = "accent", border = "line" }
     b:SetActive(false)
     b:FitText(24)
@@ -227,11 +308,13 @@ local function BuildAHButton()
         self.ftElapsed = 0
         local label = AHLabel()
         if self:GetLabel() ~= label then self:SetLabel(label) end
+        -- at the end of the row of tabs (another addon's may have come)
+        if self.Place then self:Place() end
     end)
 end
 
 FT.On("AUCTION_HOUSE_SHOW", function()
-    -- a moment later: Auctionator adds its tabs first, ours goes after them
+    -- a moment later: other addons add their tabs first (ours keeps after the end of the row anyway)
     C_Timer.After(0.4, function()
         if not FT.S.ahButton then
             if ahButton then ahButton:Hide() end
@@ -277,20 +360,49 @@ local function HouseLine(p)
     return string.format(L["lowest %s  ||  median %s"], low, med)
 end
 
-local function AddLines(tt, itemID)
+-- The price key of the item a tooltip shows (its link): gear by its version ("of the Monkey": Variants.lua), and whether
+-- that version is known (seen on the auction house)
+local function TipKey(itemID, link)
+    if not (link and FT.Var and FT.Var.Equipment(itemID)) then return itemID, true end
+    local key, known = FT.Var.FromLink(link)
+    if not key or FT.Var.Base(key) ~= itemID then return itemID, true end
+    return key, known
+end
+
+local TITLE = "|cfff0b90bForever|r|cffeaecefTrading|r"
+
+local function AddLines(tt, itemID, link)
     if not (FT.S and FT.S.tooltip and itemID) then return end
     local ok, err = pcall(function()
-        local s = FT.An.Stats(itemID)
+        local key, known = TipKey(itemID, link)
+        -- a version (or one not known yet): the item's own price after its own - that of any version, the cheapest
+        local anyLine
+        if (FT.Var and FT.Var.Is(key)) or not known then
+            local p, _, _, _, gone = FT.Price(itemID)
+            if p and not gone then anyLine = string.format(L["Any version: from %s"], FT.Money(p, "short")) end
+        end
+        if not known then
+            tt:AddDoubleLine(TITLE, FT.C("dim", L["this version not seen yet"]))
+            if anyLine then tt:AddLine(anyLine, 0.8, 0.82, 0.86) end
+            return
+        end
+        local s = FT.An.Stats(key)
         local rs = FT.Craft.ByOutput(itemID)
         -- both auction houses, your faction's first: the lowest lot and the median of each
         local prices, any = {}, false
         for i, house in ipairs({ "faction", "neutral" }) do
-            prices[i] = FT.Sales.Prices(house, itemID)
+            prices[i] = FT.Sales.Prices(house, key)
             if prices[i].low or prices[i].median then any = true end
         end
-        if not s.price and not rs and not any then return end
+        if not s.price and not rs and not any then
+            if anyLine then
+                tt:AddDoubleLine(TITLE, FT.C("dim", L["no data"]))
+                tt:AddLine(anyLine, 0.8, 0.82, 0.86)
+            end
+            return
+        end
         local right = s.price and (FT.Money(s.price, "short") .. "  " .. FT.Pct(s.ch1)) or ""
-        tt:AddDoubleLine("|cfff0b90bForever|r|cffeaecefTrading|r", right)
+        tt:AddDoubleLine(TITLE, right)
         if any then
             for i, house in ipairs({ "faction", "neutral" }) do
                 local p = prices[i]
@@ -306,6 +418,7 @@ local function AddLines(tt, itemID)
             parts[#parts + 1] = FT.C(FT.SIGNAL_COLORS[sig] or "muted", FT.SignalText(sig))
         end
         if #parts > 0 then tt:AddLine(table.concat(parts, FT.C("dim", "  ||  ")), 0.8, 0.82, 0.86) end
+        if anyLine then tt:AddLine(anyLine, 0.8, 0.82, 0.86) end
         if rs and rs[1] then
             local e = FT.Craft.Eval(rs[1])
             if e.profit then
@@ -778,24 +891,32 @@ function Crates.Color(tt)
     return true, sets
 end
 
-local function OnItemTooltip(tt, itemID)
+local function OnItemTooltip(tt, itemID, link)
     local ok, colored = pcall(Crates.Color, tt)
     if ok and colored then tt:Show() end
     if not ok then FT.Debug("crate tooltip:", colored) end
-    AddLines(tt, itemID)
+    AddLines(tt, itemID, link)
 end
 
 local function HookTooltips()
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, data)
-            if (tt == GameTooltip or tt == ItemRefTooltip) and data and data.id then OnItemTooltip(tt, data.id) end
+            if (tt == GameTooltip or tt == ItemRefTooltip) and data and data.id then
+                -- the item shown, as its link (its version)
+                local link = type(data.hyperlink) == "string" and data.hyperlink or nil
+                if not link and tt.GetItem then
+                    local ok, _, l = pcall(tt.GetItem, tt)
+                    if ok and type(l) == "string" then link = l end
+                end
+                OnItemTooltip(tt, data.id, link)
+            end
         end)
         return
     end
     local function OnSet(tt)
         local _, link = tt:GetItem()
         local id = FT.ItemIDFromLink(link)
-        if id then OnItemTooltip(tt, id) end
+        if id then OnItemTooltip(tt, id, link) end
     end
     GameTooltip:HookScript("OnTooltipSetItem", OnSet)
     if ItemRefTooltip then ItemRefTooltip:HookScript("OnTooltipSetItem", OnSet) end
@@ -979,11 +1100,24 @@ local function NewMark(button)
 end
 
 -- the badge of one slot: info is what the game says is in it (C_Container.GetContainerItemInfo; nil: empty)
-local function SetMark(button, info)
+-- info: the slot's item (the game's container item info); bag, slot: where it is (gear: its version told by the game)
+local function SetMark(button, info, bag, slot)
     local kind
     if MarksOn() and type(info) == "table" and type(info.itemID) == "number" and not info.isBound then
-        local ok, signal = pcall(FT.An.HoldingSignal, info.itemID)
-        if ok and Marks.RING[signal] then kind = signal end
+        -- gear by its version ("of the Monkey": Variants.lua) - a version not seen on the auction house yet: no mark
+        local key, known = info.itemID, true
+        if FT.Var and type(info.hyperlink) == "string" and FT.Var.Equipment(info.itemID) then
+            if bag and slot then
+                key, known = FT.Var.ForSlot(bag, slot, info.itemID, info.hyperlink)
+            else
+                key, known = FT.Var.FromLink(info.hyperlink)
+            end
+        end
+        -- an item you never sell (FT.IsHidden): no mark
+        if known and key and not (FT.IsHidden and FT.IsHidden(info.itemID)) then
+            local ok, signal = pcall(FT.An.HoldingSignal, key)
+            if ok and Marks.RING[signal] then kind = signal end
+        end
     end
     local m = marks[button]
     if not kind then
@@ -1061,9 +1195,12 @@ function Marks.RefreshContainer(container)
     if type(container) ~= "table" or not (container.IsShown and container:IsShown()) then return end
     if not MarksOn() and not next(marks) then return end
     for _, button in ipairs(Marks.Buttons(container)) do
-        local info
-        if MarksOn() then info = SlotInfo(BagSlot(button, container)) end
-        SetMark(button, info)
+        local info, bag, slot
+        if MarksOn() then
+            bag, slot = BagSlot(button, container)
+            info = SlotInfo(bag, slot)
+        end
+        SetMark(button, info, bag, slot)
     end
 end
 
@@ -1083,9 +1220,8 @@ local function BankPanelFrame()
 end
 
 local function MarkBankSlot(button)
-    local info
+    local info, tab, slot
     if MarksOn() then
-        local tab, slot
         if button.GetBankTabID then
             local ok, v = pcall(button.GetBankTabID, button)
             if ok then tab = v end
@@ -1096,7 +1232,7 @@ local function MarkBankSlot(button)
         end
         info = SlotInfo(tab, slot)
     end
-    SetMark(button, info)
+    SetMark(button, info, tab, slot)
 end
 
 -- the bank's slots come from a pool: a slot shown again for another tab or page is drawn again by its own Refresh
@@ -1163,6 +1299,7 @@ local function MarksLater()
 end
 FT.On("FT_PRICES_CHANGED", MarksLater)
 FT.On("FT_LIVE_UPDATED", MarksLater)
+FT.On("FT_HIDDEN_CHANGED", MarksLater)
 FT.On("FT_HOUSE_USE", MarksLater)
 FT.On("FT_SETTINGS_CHANGED", function() FT.Debounce("bagMarks", 0.1, Marks.Refresh) end)
 

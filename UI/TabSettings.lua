@@ -123,7 +123,7 @@ end
 -- Thanks: { name, where the name is from - git: GitHub, curse: CurseForge, YT: YouTube... }
 function FT.Credits()
     return {
-        people = { { "nabokov93", "git" }, { "Dragoy", "git" } },
+        people = { { "nabokov93", "git" }, { "Dragoy", "git" }, { "limonlim", "git" } },
         special = { { "Tyoma", "YT" }, { "kernelplv", "git" } },
     }
 end

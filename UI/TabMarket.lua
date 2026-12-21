@@ -630,13 +630,16 @@ function T.ShowOverview()
     T.LayoutRight()
     local rows = FT.Market.Rows()
     overview.cards[1]:Set(rows and FT.Num(#rows) or "—", rows and L["seen in scans"] or L["no data"])
-    local scans = FT.R().scans
+    -- the scans of the whole market (a part of one left out: History.lua)
+    local scans = FT.Hist.MarketScans()
     local lastScan = scans[#scans]
     if lastScan then
         local prev = scans[#scans - 1]
         local ch = prev and prev.value and prev.value > 0 and (lastScan.value / prev.value - 1) or nil
-        overview.cards[2]:Set(FT.Money(lastScan.value, "short"), string.format(L["%s auctions"], FT.Num(lastScan.auctions))
-            .. "  " .. FT.Pct(ch))
+        -- a scan of the browse list (ours, Auctionator's, received) counts items, not auctions
+        local count = lastScan.auctions and string.format(L["%s auctions"], FT.Num(lastScan.auctions))
+            or string.format(L["%s items"], FT.Num(lastScan.items))
+        overview.cards[2]:Set(FT.Money(lastScan.value, "short"), count .. "  " .. FT.Pct(ch))
     else
         overview.cards[2]:Set("—", L["after a full scan"])
     end
@@ -1239,9 +1242,8 @@ end
 -- An item opened from elsewhere (Craft, Signals, Portfolio, the ticker, the item window): the list shows just
 -- it - its exact name in quotes in the search box, the filters back to all. × brings the whole list back.
 -- (Picking an item in the list itself leaves the list as it is.)
-function T.Focus(id)
-    if not id then return end
-    if not page then FT.Show("market") end
+-- the category filters off: an item opened or searched from elsewhere shows, whatever they were
+local function FiltersOff()
     state.filter, state.cls, state.sub = "all", "all", "all"
     if FiltersOn() then
         T.ResetFilters()
@@ -1251,6 +1253,12 @@ function T.Focus(id)
         for _, c in ipairs(T.chips) do c:SetOn(c.key == "all") end
     end
     if T.clsDD then T.clsDD:SetValue("all") end
+end
+
+function T.Focus(id)
+    if not id then return end
+    if not page then FT.Show("market") end
+    FiltersOff()
     local name = FT.Name(id) or FT.Item(id)
     -- no name yet: the search box gets it when it arrives
     state.focusFor = not name and id or nil
@@ -1259,6 +1267,36 @@ function T.Focus(id)
     T.RefreshList()
     T.Select(id)
 end
+
+-- a name into the search box, as typed (a part of the name: its versions and alike show too), the filters off
+function T.SearchFor(name)
+    if not (page and type(name) == "string" and name ~= "") then return false end
+    FiltersOff()
+    state.search, state.focusFor = name, nil
+    if T.searchBox then T.searchBox:SetValue(name) end
+    T.RefreshList()
+    T.LoadMissingNames()
+    return true
+end
+
+-- Shift+click on an item (bags, a profession window, chat links...): its name into the search box, as the game's
+-- auction house takes it into its own (FT.LinkTakers: UI/Calc.lua) - while this page shows, the box typed into first
+local function TakeLink(link, focused)
+    if not (page and T.searchBox) then return false end
+    if focused then
+        if not T.searchBox:HasFocus() then return false end
+    elseif not (FT.IsShown() and FT.currentTab == "market") then
+        return false
+    end
+    if not (type(link) == "string" and link:find("|Hitem:", 1, true)) then return false end
+    if not ((IsModifiedClick and IsModifiedClick("CHATLINK")) or (IsShiftKeyDown and IsShiftKeyDown())) then return false end
+    -- the item's own name (gear of a version: the item's, as the list has it), else the one the link shows
+    local id = FT.ItemIDFromLink(link)
+    return T.SearchFor((id and FT.Name(id)) or link:match("|h%[(.-)%]|h"))
+end
+T.TakeLink = TakeLink
+FT.LinkTakers = FT.LinkTakers or {}
+FT.LinkTakers[#FT.LinkTakers + 1] = TakeLink
 
 function T.Select(id)
     if not id then return end

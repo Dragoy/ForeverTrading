@@ -84,11 +84,11 @@ end
 -- Its scans -> our history
 ---------------------------------------------------------------------------
 -- full scan entries are { replicateInfo = { C_AuctionHouse.GetReplicateItemInfo() }, itemLink } (the classic
--- auction house: auctionInfo), search results { info = {...}, itemLink }
+-- auction house: auctionInfo), search results { info = {...}, itemLink } - the link tells the version (gear)
 local function Info(entry)
     local info = entry and (entry.replicateInfo or entry.auctionInfo or entry.info)
     if not info then return nil end
-    return info[3], info[10], info[14], info[17] or FT.ItemIDFromLink(entry.itemLink)
+    return info[3], info[10], info[14], info[17] or FT.ItemIDFromLink(entry.itemLink), entry.itemLink
 end
 
 function A.OnFullScan(raw)

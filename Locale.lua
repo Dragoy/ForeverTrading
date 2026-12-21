@@ -679,7 +679,6 @@ ru["The posting didn't go through: check the auction house window."] = "Выст
 ru["Your bags changed: the posting is cancelled. Check it and press Post again."] = "Сумки изменились — выставление отменено. Проверьте и нажмите «Выставить» ещё раз."
 ru["Finish the purchase or posting under way first."] = "Сначала завершите текущую покупку или выставление."
 ru["The market prices are from %s: wait for the live update at the auction house."] = "Цены рынка — %s: дождитесь живого обновления у аукциониста."
-ru["Gear: the prices are of its cheapest version listed - check yours (item level, \"of the ...\")."] = "Экипировка: цены — самой дешёвой выставленной версии. Сверьте со своей (уровень, суффикс «…»)."
 ru["%dh"] = "%d ч"
 ru["of the last days"] = "по последним дням"
 ru["no cut, no waiting"] = "без комиссии и ожидания"
@@ -1343,3 +1342,78 @@ ru["The calculator's price row fits its window in the classic style; Settings > 
     "Ряд цен в калькуляторе больше не вылезает за окно в классическом стиле; в «Настройки > Благодарность» нет лишнего отступа под заголовком."
 ru["Settings > Sources > TradeSkillMaster (off by default): the prices TSM's desktop app downloads go into the history at each login, and while an item's own history is short TSM's market value and the region's sales stand in."] =
     "«Настройки > Источники данных > TradeSkillMaster» (по умолчанию выключено): цены, которые скачивает приложение TSM, при каждом входе попадают в историю, а пока своей истории у предмета мало — в ход идут рыночная цена TSM и продажи по региону."
+
+-- v1.1.7: a call the game blocked (kept for a report); a right-click at the auction house hidden behind ForeverTrading
+ru["The game blocked %s after ForeverTrading. Please tell the author what you did just before: it is kept for the report."] =
+    "Игра заблокировала %s после ForeverTrading. Напишите, пожалуйста, автору, что вы делали перед этим: детали сохранены для отчёта."
+ru["At the auction house a right-click on an item in your bags puts it up for sale, as in the game's own window: it is on the Selling page now. To use the item - learn a recipe, open a bag - close the auction house (ForeverTrading's window) first."] =
+    "У аукциона правый клик по предмету в сумке выставляет его на продажу, как в окне игры: он открыт на странице «Продажа». Чтобы использовать предмет — изучить рецепт, открыть сумку, — сначала закройте аукцион (окно ForeverTrading)."
+
+-- v1.1.7: What's new - buying and posting, fixes
+ru["Buying and posting"] = "Покупка и выставление"
+ru["Buying takes no more than others sell (your own lots can't be bought), as the game's window does; gear whose version sold out is looked up by name; auctions of several copies are bought too. Posting: the versions of an item in your bags are each a row at its own price; of a posting of several, when one was bought, the rest can be taken off."] =
+    "Покупка: не больше, чем продают другие (свои лоты купить нельзя), как в окне игры; экипировка, чья версия раскуплена, ищется по названию; покупаются и лоты на несколько штук. Выставление: версии предмета в сумках — отдельные строки, каждая по своей цене; если из лота на несколько штук купили одну, остаток можно снять."
+ru["The FT tab on the auction house window: short, at the end of the row (after other addons' tabs) and no longer in the window's own list of tabs - that made the game block using items from your bags (learning a recipe, eating). A right-click on a bag item with ForeverTrading in place of the auction house window opens it on the Selling page; a blocked action is named in chat."] =
+    "Вкладка FT на окне аукциона: короткая, в конце ряда (после вкладок других аддонов) и больше не в собственном списке вкладок окна — из-за этого игра блокировала использование предметов из сумок (изучить рецепт, поесть). Правый клик по предмету в сумке, когда ForeverTrading открыт вместо окна аукциона, открывает его на «Продаже»; заблокированное действие ForeverTrading назовёт в чате."
+
+-- v1.1.7: items you never sell (issue #10)
+ru["Items you never sell"] = "Предметы, которые вы не продаёте"
+ru["Right-click an item in the list (or Never sell in its form): it leaves this list, the sell signals and the bag marks. Click here to show them, to bring one back."] =
+    "ПКМ по предмету в списке (или «Не продавать» в его карточке): он уйдёт из этого списка, сигналов продажи и значков в сумках. Щёлкните здесь, чтобы показать такие предметы и вернуть нужный."
+ru["never sold"] = "не продаётся"
+ru["Right click: back on sale."] = "ПКМ: вернуть в продажу."
+ru["Right click: never sell it (it leaves this list, the sell signals and the bag marks)."] =
+    "ПКМ: не продавать (уйдёт из этого списка, сигналов продажи и значков в сумках)."
+ru["Hidden: %d"] = "Скрыто: %d"
+ru["%s: never sold - off the Selling page, the sell signals and the bag marks. \"Hidden\" above the list shows it again."] =
+    "%s: не продаётся — убран со страницы «Продажа», из сигналов продажи и значков в сумках. «Скрыто» над списком покажет его снова."
+ru["%s: back on sale."] = "%s: снова в продаже."
+ru["Never sell"] = "Не продавать"
+ru["Back on sale"] = "Вернуть в продажу"
+ru["You never sell this item: press Back on sale to post it."] =
+    "Этот предмет вы не продаёте: нажмите «Вернуть в продажу», чтобы выставить его."
+ru["Selling: right-click an item, or Never sell in its form - it leaves the Selling page, the sell signals and the bag marks (all its versions); the portfolio still counts it. \"Hidden\" above the list shows them, to bring one back."] =
+    "«Продажа»: ПКМ по предмету или «Не продавать» в его карточке — он уйдёт со страницы «Продажа», из сигналов продажи и значков в сумках (все его версии); в портфеле он остаётся. «Скрыто» над списком покажет такие предметы, чтобы вернуть нужный."
+
+-- v1.1.7: versions of an item in your bags posted one at a time when the auction house counts them alike
+ru["one at a time: other versions of it in your bags"] = "по одному: в сумках есть другие версии предмета"
+
+-- v1.1.7: buying - no more than others sell (as the game's window); gear looked up by name when its key has nothing
+ru["None of it for sale by others right now (your own lots can't be bought)."] =
+    "Сейчас его никто другой не продаёт (свои лоты купить нельзя)."
+ru["Only %s of it for sale by others right now (your own lots can't be bought): buy that many or fewer."] =
+    "Сейчас другие продают только %s шт. (свои лоты купить нельзя): купите столько или меньше."
+ru["Only %s for sale by others now (you asked for %s)."] =
+    "Другие сейчас продают только %s шт. (вы хотели %s)."
+ru["Its auctions right now are yours or bid-only: none to buy out."] =
+    "Сейчас его лоты — ваши или только со ставкой: выкупить нечего."
+
+-- v1.1.7: Shift+click on an item: its name into the Market's search box (What's new)
+ru["Search by Shift+click"] = "Поиск по Shift+клику"
+ru["Shift+click an item - in your bags, a profession window, a chat link - and its name goes into the Market's search box, as at the game's auction house. The calculator, when open, takes it first; with the game's auction house window on screen, click into the search box first."] =
+    "Shift+клик по предмету — в сумке, окне профессии, ссылке в чате — вставляет его название в поиск на «Рынке», как у аукциона игры. Если открыт калькулятор, предмет уходит в него; когда на экране окно аукциона игры, сначала щёлкните в поле поиска."
+
+-- v1.1.7: deals between the houses by where they are bought (issue #12)
+ru["Buy at:"] = "Где покупать:"
+ru["Both"] = "Везде"
+ru["%d more the other way (bought at %s): choose Both."] = "Ещё %d в обратную сторону (покупка: %s) — выберите «Везде»."
+ru["Deals between the houses: where you buy"] = "Сделки между аукционами: где покупать"
+ru["Signals > Deals > Between houses > Buy at: only the deals bought at Blackwater (to sell at your faction's), or only those bought at your faction's (to sell at Blackwater). Kept between sessions."] =
+    "«Сигналы > Сделки > Между аукционами > Где покупать»: только сделки с покупкой в Черноводье (продавать у своей фракции) или только с покупкой у своей фракции (продавать в Черноводье). Выбор запоминается."
+
+-- v1.1.7: the versions of an item ("of the Monkey": Variants.lua), each at its own price
+ru["Any version: from %s"] = "Любая версия: от %s"
+ru["this version not seen yet"] = "эта версия ещё не встречалась"
+ru["Item versions"] = "Версии предметов"
+ru["Gear with a random enchantment (\"of the Monkey\", \"of Nature Protection\"): each version at its own price - in the portfolio, on the Selling page, in your auctions, on the marks in your bags and in the tooltip (\"any version\" after it). The game tells an item's version at the auction house; one never seen there has no price."] =
+    "Экипировка со случайным зачарованием («…обезьяны», «…с защитой от сил природы»): у каждой версии своя цена — в портфеле, на «Продаже», в ваших лотах, на значках в сумках и в подсказке (после неё — «любая версия»). Версию предмета называет игра у аукциона; у версии, которая там не встречалась, цены нет."
+ru["This version hasn't been seen on the auction house yet: no price of it (another version's is another price)."] =
+    "Эта версия ещё не встречалась на аукционе: её цены нет (у другой версии — другая цена)."
+
+-- v1.1.7: a scan far smaller than the auction house (cut short, another search's list) counts as a part; What's new
+ru["A scan that read only a part of the auction house (cut short, or another search's list in its way) no longer drops the chart of listed value to nothing: its prices are kept, but it doesn't count as a whole scan. The Listed value card counts items when a scan has no auction count."] =
+    "Скан, прочитавший только часть аукциона (прерванный или подменённый чужим поиском), больше не роняет график стоимости лотов до нуля: его цены сохраняются, но целым сканом он не считается. Карточка «Стоимость лотов» показывает число позиций, если скан не считал лоты."
+ru["Full scan: only %s items came, the auction house usually has some %s - their prices are kept, but it doesn't count as a whole scan. Press Full scan again."] =
+    "Полный скан: пришло только %s позиций, а обычно на аукционе около %s — их цены сохранены, но целым сканом это не считается. Нажмите «Полный скан» ещё раз."
+ru["Auctionator's scan brought only %s items, the auction house usually has some %s - their prices are kept, but it doesn't count as a whole scan."] =
+    "Скан Auctionator принёс только %s позиций, а обычно на аукционе около %s — их цены сохранены, но целым сканом это не считается."

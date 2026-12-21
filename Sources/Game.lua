@@ -307,21 +307,31 @@ local function IsBound(bag, slot, known)
     return false
 end
 
+-- what bags hold: count by item (not bound), the bound items, and gear by its version ("of the Monkey": Variants.lua) -
+-- versions: version key -> count, unknown: item -> how many are of a version not known yet (no price: not another's)
 local function ReadBags(bags)
-    local counts, bound = {}, {}
+    local counts, bound, versions, unknown = {}, {}, {}, {}
     for _, bag in ipairs(bags) do
         for slot = 1, (NumSlots and NumSlots(bag) or 0) do
-            local id, count, isBound = SlotInfo(bag, slot)
+            local id, count, isBound, link = SlotInfo(bag, slot)
             if id then
                 if IsBound(bag, slot, isBound) then
                     bound[id] = true
                 else
                     counts[id] = (counts[id] or 0) + count
+                    if FT.Var and link and FT.Var.Equipment(id) then
+                        local key, known = FT.Var.ForSlot(bag, slot, id, link)
+                        if not known then
+                            unknown[id] = (unknown[id] or 0) + count
+                        elseif FT.Var.Is(key) then
+                            versions[key] = (versions[key] or 0) + count
+                        end
+                    end
                 end
             end
         end
     end
-    return counts, bound
+    return counts, bound, versions, unknown
 end
 
 local function MyInv()
@@ -369,7 +379,9 @@ FT.BankIDs = BankList
 -- { id, count, gear, bag, slot (the first), link, slots = { { bag, slot, count }, ... } }
 local GetItem = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 -- an item that doesn't stack, as one version of it: its link up to its suffix ("of the Bear") - its unique number and
--- what follows (the level it was seen at...) left out; copies alike in this go as one, the auction house lists them so
+-- what follows (the level it was seen at...) left out - and the name it shows: a random enchantment ("of the Monkey")
+-- is in the name whatever field of the link holds it (WoW Forever's links keep it elsewhere: its versions went as one
+-- and were posted at one price); copies alike in this go as one, the auction house lists them so
 local function VersionKey(id, link)
     local str = type(link) == "string" and link:match("|H(item:[^|]+)|h")
     if not str then return tostring(id) end
@@ -379,7 +391,8 @@ local function VersionKey(id, link)
         if n > 8 then break end -- item, id, enchant, four gems, suffix
         parts[n] = field
     end
-    return table.concat(parts, ":")
+    local shown = link:match("|h%[(.-)%]|h")
+    return table.concat(parts, ":") .. (shown and ("[" .. shown .. "]") or "")
 end
 FT.VersionKey = VersionKey
 
@@ -427,7 +440,7 @@ local bankOpen = false
 function G.ScanBags()
     if not FT.charKey then return end
     local inv = MyInv()
-    inv.bags, inv.bagsBound = ReadBags(BagList())
+    inv.bags, inv.bagsBound, inv.bagsV, inv.bagsU = ReadBags(BagList())
     inv.t = time()
     FT.Debounce("invChanged", 1, function() FT.Fire("FT_INVENTORY_CHANGED") end)
 end
@@ -435,12 +448,14 @@ end
 function G.ScanBank()
     if not (FT.charKey and bankOpen) then return end
     local inv = MyInv()
-    inv.bank, inv.bankBound = ReadBags(BankList())
+    inv.bank, inv.bankBound, inv.bankV, inv.bankU = ReadBags(BankList())
     inv.bankT = time()
     FT.Debounce("invChanged", 1, function() FT.Fire("FT_INVENTORY_CHANGED") end)
 end
 
 FT.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(3, G.ScanBags) end)
+-- at the auction house the game tells each item's version for sure (its sell window's key): the bags read again
+FT.On("AUCTION_HOUSE_SHOW", function() C_Timer.After(1, G.ScanBags) end)
 FT.On("BAG_UPDATE_DELAYED", function() FT.Debounce("bagScan", 0.5, function() G.ScanBags(); G.ScanBank() end) end)
 FT.On("BANKFRAME_OPENED", function()
     bankOpen = true
@@ -455,19 +470,29 @@ FT.On("PLAYERBANKSLOTS_CHANGED", function() FT.Debounce("bankScan", 0.5, G.ScanB
 local mailOpen = false
 function G.ScanMail()
     if not (FT.charKey and mailOpen and GetInboxNumItems and GetInboxItem) then return end
-    local counts = {}
+    local counts, versions, unknown = {}, {}, {}
     local slots = ATTACHMENTS_MAX_RECEIVE or 12
     for i = 1, GetInboxNumItems() do
         for j = 1, slots do
             local _, itemID, _, count = GetInboxItem(i, j)
-            if not itemID and GetInboxItemLink then itemID = ItemID(GetInboxItemLink(i, j)) end
+            local link = GetInboxItemLink and GetInboxItemLink(i, j)
+            if not itemID then itemID = ItemID(link) end
             if type(itemID) == "number" and count and count > 0 then
                 counts[itemID] = (counts[itemID] or 0) + count
+                -- gear by its version: known by its name here (no auction house key for a letter)
+                if FT.Var and link and FT.Var.Equipment(itemID) then
+                    local key, known = FT.Var.FromLink(link)
+                    if not known then
+                        unknown[itemID] = (unknown[itemID] or 0) + count
+                    elseif FT.Var.Is(key) then
+                        versions[key] = (versions[key] or 0) + count
+                    end
+                end
             end
         end
     end
     local inv = MyInv()
-    inv.mail, inv.mailT = counts, time()
+    inv.mail, inv.mailT, inv.mailV, inv.mailU = counts, time(), versions, unknown
     FT.Debounce("invChanged", 1, function() FT.Fire("FT_INVENTORY_CHANGED") end)
 end
 
