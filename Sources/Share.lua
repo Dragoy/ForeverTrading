@@ -952,7 +952,7 @@ local function OnBegin(channel, sender, side, tWire, countText, dense)
         return
     end
     FT.Debug("share: receiving", count, "prices from", Short(sender), "-", FT.Ago(t))
-    streams[sender] = { t = t, count = count, got = 0, taken = 0, value = 0, lastAt = GetTime(), shownAt = GetTime(),
+    streams[sender] = { t = t, count = count, got = 0, taken = 0, value = 0, seen = {}, lastAt = GetTime(), shownAt = GetTime(),
         from = Short(sender), dense = dense }
     if manual then FT.Print(string.format(L["Receiving prices from %s (their scan: %s)..."], Short(sender), FT.Ago(t))) end
 end
@@ -960,6 +960,8 @@ end
 -- one price of a transfer: item, price, listed (nil: not known), age (minutes before their scan)
 local function Take(st, id, p, q, age)
     if not (id and p and id > 0 and id < 10000000 and p > 0 and p < MAX_PRICE) then return end
+    if st.seen[id] then return end -- (a message that came twice: counted again it would take the place of a price to come)
+    st.seen[id] = true
     st.got = st.got + 1
     if q and (q <= 0 or q > 1000000) then q = nil end
     local t = st.t - math.min(age or 0, WINDOW / 60) * 60
@@ -1018,7 +1020,11 @@ local function OnDense(sender, payload)
     Shown(st)
 end
 
-local function Finish(sender, complete)
+-- nearly all of a transfer came: the end of it alone says nothing (messages may be lost on the way) - with less the rest
+-- would never be asked for again
+local NEARLY_ALL = 0.9
+
+local function Finish(sender)
     local st = streams[sender]
     if not st then return end
     streams[sender] = nil
@@ -1026,7 +1032,7 @@ local function Finish(sender, complete)
     -- the whole scan came: it counts as one of the market's (the next hourly ask waits for it) - unless it is far
     -- smaller than this auction house's scans: a part of a scan (someone's scan cut short, or another search's list
     -- their 1.1.6 took for a whole one) - its prices count, the market isn't taken as seen
-    local whole = complete or st.got >= st.count * 0.9
+    local whole = st.got >= st.count * NEARLY_ALL
     if whole and not FT.Hist.WholeMarket(st.got) then
         whole = false
         FT.Debug("share: from", st.from, st.got, "prices - a part of the auction house, not counted as a scan")
@@ -1071,7 +1077,7 @@ local function OnHistBegin(channel, sender, side, noonWire, maskText, countText)
     end
     if lack == 0 then return end
     FT.Debug("share: receiving the history of", count, "items from", Short(sender), "-", lack, "days we lack")
-    hstreams[sender] = { base = base, days = days, count = count, got = 0, taken = 0, items = 0, itemSeen = {}, dayN = {},
+    hstreams[sender] = { base = base, days = days, count = count, got = 0, taken = 0, items = 0, seen = {}, itemSeen = {}, dayN = {},
         dayV = {}, lastAt = GetTime(), shownAt = GetTime(), from = Short(sender), manual = manual, lack = lack }
     if manual then FT.Print(string.format(L["Receiving price history from %s (%d days)..."], Short(sender), lack)) end
 end
@@ -1105,8 +1111,8 @@ local function OnHistData(sender, payload)
                 end
             end
         end
-        if id ~= st.lastId then
-            st.lastId = id
+        if not st.seen[id] then
+            st.seen[id] = true
             st.got = st.got + 1
         end
         if id > 0 and id < 10000000 and #recs > 0 then
@@ -1131,16 +1137,19 @@ local function OnHistData(sender, payload)
     end
 end
 
-local function FinishHistory(sender)
+-- sent: how many items the giver says it sent (nil: it left, or you stopped it)
+local function FinishHistory(sender, sent)
     local st = hstreams[sender]
     if not st then return end
     hstreams[sender] = nil
     if st.taken == 0 then return end
-    -- the days that came count as days the market was seen (the pages ask for as many days of prices as there are)
+    -- the days that came count as days the market was seen (the pages ask for as many days of prices as there are) - not
+    -- when a good part of them didn't come: asked for again then, what came stays
+    local whole = st.got >= (sent or st.count) * NEARLY_ALL
     local ours, days = FT.Hist.ScanDays(), 0
     for day, n in pairs(st.dayN) do
         days = days + 1
-        if not ours[day] and n >= 20 then
+        if whole and not ours[day] and n >= 20 then
             FT.Hist.LogScan({ t = FT.DayStart(day) + 43200, items = n, value = st.dayV[day], source = "peer", summary = true,
                 history = true })
         end
@@ -1161,7 +1170,7 @@ function X.Stop()
             said = string.format(L["Exchange stopped: %s prices from %s kept."], FT.Num(st.taken), st.from)
         end
     end
-    -- the history that came stays (and its days count)
+    -- the history that came stays (its days count when nearly all of it came)
     for sender, st in pairs(hstreams) do
         if st.taken > 0 then said = said or string.format(L["Exchange stopped: the price history from %s that came is kept."], st.from) end
         FinishHistory(sender)
@@ -1215,9 +1224,9 @@ FT.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
         if streams[sender] then streams[sender].lastAt = GetTime() end
         if hstreams[sender] then hstreams[sender].lastAt = GetTime() end
     elseif kind == "E" then
-        Finish(sender, true)
+        Finish(sender)
     elseif kind == "F" then
-        FinishHistory(sender)
+        FinishHistory(sender, Dec(b))
     elseif a ~= PROTO then
         return -- a newer exchange than ours
     elseif kind == "Q" then
@@ -1358,7 +1367,7 @@ end)
 
 local function Timeouts()
     for sender, st in pairs(streams) do
-        if GetTime() - st.lastAt > IDLE_TIMEOUT then Finish(sender, false) end
+        if GetTime() - st.lastAt > IDLE_TIMEOUT then Finish(sender) end
     end
     for sender, st in pairs(hstreams) do
         if GetTime() - st.lastAt > IDLE_TIMEOUT then FinishHistory(sender) end

@@ -1,5 +1,6 @@
--- ForeverTrading: the look and the basic pieces every window uses. Three styles (Settings > General):
--- dark (an exchange terminal at night, the default), light (the same by day) and classic (the game's own look).
+-- ForeverTrading: the look and the basic pieces every window uses. The styles (Settings > General): dark (an exchange
+-- terminal at night), light (the same by day), classic (the game's own look) and the holidays' (UI/Festive.lua: a garland
+-- over each window) - by season unless you choose: the style of the day's holiday (Season.lua), else dark.
 local ADDON, FT = ...
 
 local UI = {}
@@ -45,8 +46,24 @@ local THEMES = {
         purple = { 0.640, 0.210, 0.930 },
     },
 }
+-- dark: the colours above
+THEMES.dark = {}
+for k, v in pairs(C) do THEMES.dark[k] = v end
+UI.THEMES = THEMES
 UI.theme = "dark"
 UI.INSET = 1 -- how far the window's content keeps from its edge
+
+-- The style of the day when none is chosen (Settings: By season): the holiday's, else dark
+function UI.SeasonTheme()
+    local key = FT.Season and FT.Season.On()
+    return key and THEMES[key] and key or "dark"
+end
+
+-- a choice in Settings -> the style it is now (one this version doesn't know: dark)
+function UI.ThemeOf(choice)
+    if choice == nil or choice == "auto" then return UI.SeasonTheme() end
+    return THEMES[choice] and choice or "dark"
+end
 
 -- the height of a control when none is given
 UI.H, UI.HS = 24, 20
@@ -65,12 +82,12 @@ local function Hex(c)
     return string.format("%02x%02x%02x", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5))
 end
 
--- once, when the saved settings are known, before any window is built
+UI.Hex = Hex
+
+-- when the saved settings are known, before any window is built
 function UI.ApplyTheme()
-    local name = FT.S and FT.S.theme or "dark"
-    local palette = THEMES[name]
-    if not palette then name = "dark" end
-    for k, v in pairs(palette or {}) do C[k] = v end
+    local name = UI.ThemeOf(FT.S and FT.S.theme)
+    for k, v in pairs(THEMES[name]) do C[k] = v end
     UI.theme = name
     UI.INSET = (name == "classic") and 4 or 1
     -- the chosen row: a faint gold on dark, a solid light gold on white
@@ -81,6 +98,11 @@ function UI.ApplyTheme()
     end
 end
 FT.On("FT_DB_READY", function() UI.ApplyTheme() end)
+-- the calendar was read, today's holiday is another than thought: its style, while nothing is drawn yet (else after the
+-- next reload)
+FT.On("FT_SEASON", function()
+    if not UI.drawn and UI.ThemeOf(FT.S.theme) ~= UI.theme then UI.ApplyTheme() end
+end)
 
 function UI.RGB(name)
     local c = C[name] or C.text
@@ -88,41 +110,248 @@ function UI.RGB(name)
 end
 
 ---------------------------------------------------------------------------
--- Font: our own Sofia Sans Condensed Medium (media/, SIL Open Font License: SofiaSansCondensed-OFL.txt) - narrow,
--- with Cyrillic. Should it not load (new files show only after the game is restarted): Mastercraft's Noto Sans,
--- then the game's own.
+-- Font and text size (Settings > General). Three fonts: the game's narrow Arial, its standard one (Friz Quadrata), our
+-- own Sofia Sans Condensed Medium (media/, SIL Open Font License: SofiaSansCondensed-OFL.txt). Until one is chosen the
+-- narrow Arial; the standard one in the classic style, and in a client whose items need its letters (Chinese, Korean).
 ---------------------------------------------------------------------------
-UI.FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
-local OWN_FONT = "Interface\\AddOns\\" .. ADDON .. "\\media\\SofiaSansCondensed-Medium.ttf"
+UI.FONTS = { "arial", "game", "sofia" }
+local EASTERN = { zhCN = true, zhTW = true, koKR = true }
 
-local function AddonLoaded(name)
-    if C_AddOns and C_AddOns.IsAddOnLoaded then return C_AddOns.IsAddOnLoaded(name) end
-    return IsAddOnLoaded and IsAddOnLoaded(name)
+local function FontFile(key)
+    if key == "sofia" then return FT.MEDIA .. "SofiaSansCondensed-Medium.ttf" end
+    if key == "arial" then return "Fonts\\ARIALN.TTF" end
+    -- the standard one of a client in another language hasn't the Russian letters: they are in a file of their own
+    local client = GetLocale()
+    if FT.Lang() == "ru" and client ~= "ruRU" and not EASTERN[client] then return "Fonts\\FRIZQT___CYR.TTF" end
+    return STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+end
+UI.FontFile = FontFile
+
+-- the font a choice in Settings stands for (none, or one this version doesn't know: by the style and the client)
+function UI.FontOf(choice)
+    for _, key in ipairs(UI.FONTS) do
+        if key == choice then return key end
+    end
+    return (UI.theme == "classic" or EASTERN[GetLocale()]) and "game" or "arial"
+end
+
+UI.FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+UI.fontKey = "game"
+
+-- The files of the fonts. The game writes in its narrow Arial and in its standard font itself: those are there. Any other
+-- it reads when a line asks for it that is really to be drawn: one on a frame that is shown, with a size and a place (under
+-- the screen will do). For a hidden line, or one without a place, it reads nothing and goes on saying no; and what is laid
+-- out in a font in the first frame it is drawn stays blank until it says something else. All this in the first session after
+-- the game was started: it keeps the file for the later ones, so that a /reload shows nothing wrong. (The owner's game on
+-- 2026-12-22 and 23; measured on Forever by GoldCap's author; ElvUI and TradeSkillMaster do the same as we here.)
+-- So every such file has a line of its own under the screen, from the moment it is asked for and for good; none of our
+-- texts is written in it before that line has been drawn.
+local SAMPLE = "Ag \208\150\209\137 0123"
+local files, below = {}, nil -- path -> { line, asked, next, taken, frames, ready, fns }
+local dark, gone = true, nil -- the loading screen: nothing is drawn behind it; when it went
+FT.On("LOADING_SCREEN_ENABLED", function() dark = true end)
+FT.On("LOADING_SCREEN_DISABLED", function() dark, gone = false, gone or GetTime() end)
+FT.On("FT_READY", function() C_Timer.After(3, function() dark = false end) end) -- (should its end not be told)
+
+local function TheGames(path) return path == "Fonts\\ARIALN.TTF" or path == STANDARD_TEXT_FONT end
+
+-- how it went, the last times: for a report (/ft debug)
+local function LogFont(text)
+    if not FT.db then return end
+    local log = FT.db.fontLog or {}
+    FT.db.fontLog = log
+    log[#log + 1] = date("%m-%d %H:%M:%S ") .. text
+    while #log > 10 do table.remove(log, 1) end
+end
+
+local function AskAgain(path, f, now)
+    local age = now - f.asked
+    f.next = now + (age < 10 and 0.1 or age < 120 and 1 or 10)
+    local ok, res = pcall(f.line.SetFont, f.line, path, 12, "")
+    if ok and res ~= false and f.line:GetFont() then
+        f.line:SetText(SAMPLE)
+        f.taken, f.frames = now, 0
+        f.ready = TheGames(path)
+    elseif age > 60 and not f.late then
+        f.late = true
+        LogFont(path:match("[^\\]*$") .. ": not read in a minute")
+    end
+end
+
+local function Look()
+    local now, come, left = GetTime(), {}, false
+    for path, f in pairs(files) do
+        if not f.ready then
+            if f.taken then
+                -- drawn once - and twice, to be sure
+                if not dark then f.frames = f.frames + 1 end
+                if f.frames > 2 then
+                    f.ready = true
+                    LogFont(string.format("%s: read after %.1f s, the loading screen gone after %s, drawn after %.1f s", path:match("[^\\]*$"),
+                        f.taken - f.asked, gone and string.format("%.1f s", gone - f.asked) or "?", now - f.asked))
+                end
+            elseif now >= f.next then
+                AskAgain(path, f, now)
+            end
+        end
+        if not f.ready then left = true elseif #f.fns > 0 then come[#come + 1] = f end
+    end
+    if not left then below:SetScript("OnUpdate", nil) end
+    for _, f in ipairs(come) do
+        local fns = f.fns
+        f.fns = {}
+        for _, fn in ipairs(fns) do fn() end
+    end
+end
+
+-- is a font there to write in; asked for from now on when it isn't. fn: called when it has come (not when it is there)
+local function There(path, fn)
+    local f = files[path]
+    if not f then
+        if not below then
+            below = CreateFrame("Frame")
+            below:SetSize(100, 100)
+            below:SetPoint("TOP", UIParent, "BOTTOM", 0, -500)
+        end
+        f = { line = below:CreateFontString(nil, "OVERLAY"), asked = GetTime(), fns = {} }
+        f.line:SetAllPoints()
+        files[path] = f
+        AskAgain(path, f, f.asked)
+    end
+    if f.ready then return true end
+    if fn then f.fns[#f.fns + 1] = fn end
+    below:SetScript("OnUpdate", Look)
+    return false
+end
+function UI.AskFont(key) return There(FontFile(key)) end
+
+-- the letters of the game's own titles (Morpheus - the file with the Russian ones, every client has it): the New Year's card
+local TITLES = "Fonts\\MORPHEUS_CYR.TTF"
+local titlesAsked = false
+local function Titles()
+    if There(TITLES) then return true end
+    if not titlesAsked then
+        titlesAsked = true
+        There(TITLES, function() FT.Fire("FT_FONT") end)
+    end
+    return false
+end
+-- asked for as soon as the settings are known, long before the first window
+FT.On("FT_DB_READY", function()
+    UI.AskFont(UI.FontOf(FT.S.font))
+    if FT.Card and FT.Card.Holidays() then Titles() end
+end)
+
+-- every text of ours and its size, as the code has it: for a font that loads late
+local texts = setmetatable({}, { __mode = "k" })
+function UI.TextSize(size) return size + (tonumber(FT.S and FT.S.textUp) or 0) end
+
+-- the font on a text (a font string, an input), as big as the text size (Settings) makes it
+local fitted = setmetatable({}, { __mode = "k" }) -- (made smaller: UI.Fit)
+function UI.SetFont(fs, size)
+    texts[fs], fitted[fs] = size, nil
+    fs:SetFont(UI.FONT, UI.TextSize(size), "")
+end
+
+-- a line of text that has to fit a width: its letters smaller, one by one, until it does (down to `least`, 8 when not
+-- said) - the game's font is wider, the bigger text sizes are too; called again when the text or the room changes.
+-- whole: only when all of it fits then - a sentence too long for that stays as big as it is, cut short
+function UI.Fit(fs, width, least, whole)
+    if not width or width <= 0 then return end
+    local full = UI.TextSize(texts[fs] or 12)
+    local function Size(n)
+        if (fitted[fs] or full) ~= n then fs:SetFont(UI.FONT, n, "") end
+        fitted[fs] = n
+    end
+    local function Fits()
+        return (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth() or 0) <= width
+    end
+    Size(full)
+    for n = full - 1, least or 8, -1 do
+        if Fits() then return end
+        Size(n)
+    end
+    if whole and not Fits() then Size(full) end
+end
+
+-- the same for a few texts beside each other, in letters of one size: smaller until none takes more than `lines` in `width`
+function UI.FitLines(list, width, lines, least)
+    local full = UI.TextSize(texts[list[1]] or 12)
+    for n = full, least or 8, -1 do
+        local all = true
+        for _, fs in ipairs(list) do
+            fs:SetWidth(width)
+            if (fitted[fs] or full) ~= n then fs:SetFont(UI.FONT, n, "") end
+            fitted[fs] = n
+            all = all and fs:GetStringHeight() <= n * (lines + 0.6)
+        end
+        if all then return end
+    end
+end
+
+-- the letters of the game's own titles on a text, for a card: no bigger than fits `width`, down to `least`. Until they are
+-- there (FT_FONT says when), or in a client that doesn't take them: the font of the others. Returns their size
+function UI.SetTitleFont(fs, size, width, least)
+    local n = UI.TextSize(size)
+    local function Put()
+        local ok, res = pcall(fs.SetFont, fs, TITLES, n, "")
+        return ok and res ~= false and fs:GetFont() ~= nil
+    end
+    if not Titles() or not Put() then
+        UI.SetFont(fs, size)
+        UI.Fit(fs, width, least)
+        return select(2, fs:GetFont())
+    end
+    texts[fs], fitted[fs] = nil, nil -- (a font of the others that loads late isn't for it)
+    while width and n > (least or 8) and fs:GetStringWidth() > width do
+        n = n - 1
+        Put()
+    end
+    return n
+end
+
+-- what a line says, written once more: drawn anew
+local function Again(fs)
+    if fs:GetObjectType() ~= "FontString" then return end
+    local text = fs:GetText()
+    if type(text) == "string" and text ~= "" then
+        fs:SetText("")
+        fs:SetText(text)
+    end
+end
+
+-- a font of the three on one text, to see it; up: how much bigger, else as the setting has it. Until the game has read it
+-- (or when it doesn't take it) the text is in the font of the others - never in one that isn't there: it would be blank
+local tried = setmetatable({}, { __mode = "k" }) -- text -> the font it is to have
+function UI.TryFont(fs, key, size, up)
+    tried[fs] = key
+    local function Put()
+        if tried[fs] ~= key then return end
+        fs:SetFont(FontFile(key), up and size + up or UI.TextSize(size), "")
+        Again(fs)
+    end
+    if There(FontFile(key), Put) then Put() else UI.SetFont(fs, size) end
+end
+
+local function Use(key)
+    UI.FONT, UI.fontKey = FontFile(key), key
+    for fs, size in pairs(texts) do
+        UI.SetFont(fs, size)
+        Again(fs)
+    end
 end
 
 function UI.ResolveFont()
     if UI.fontResolved then return end
     UI.fontResolved = true
-    local candidates = {}
-    -- classic: the game's own Friz Quadrata - when it has the letters of the language we show
-    if UI.theme == "classic" and (FT.Lang() ~= "ru" or GetLocale() == "ruRU") and STANDARD_TEXT_FONT then
-        candidates[#candidates + 1] = STANDARD_TEXT_FONT
+    local want = UI.FontOf(FT.S and FT.S.font)
+    local function Come() -- read a little late: put on, what is on the screen laid out anew
+        Use(want)
+        FT.Fire("FT_FONT")
     end
-    candidates[#candidates + 1] = OWN_FONT
-    if AddonLoaded("Mastercraft") then
-        candidates[#candidates + 1] = "Interface\\AddOns\\Mastercraft\\media\\NotoSans-Regular.ttf"
-    end
-    candidates[#candidates + 1] = "Fonts\\ARIALN.TTF"
-    for _, path in ipairs(candidates) do
-        -- a new font string each time: one that didn't take its font has none (one that did tells it)
-        local probe = UIParent:CreateFontString(nil, "OVERLAY")
-        local ok, res = pcall(probe.SetFont, probe, path, 12, "")
-        local got = ok and probe:GetFont()
-        probe:Hide()
-        if ok and res ~= false and got then
-            UI.FONT = path
-            break
-        end
+    if There(FontFile(want), Come) then return Use(want) end
+    for _, key in ipairs({ "arial", "game" }) do
+        if There(FontFile(key)) then return Use(key) end
     end
 end
 
@@ -130,6 +359,7 @@ end
 -- Primitives
 ---------------------------------------------------------------------------
 function UI.Tex(parent, layer, color, alpha, sub)
+    UI.drawn = true -- something has the style's colours now: it stays until the next reload
     local t = parent:CreateTexture(nil, layer or "ARTWORK", nil, sub)
     local c = type(color) == "table" and color or C[color or "bg1"]
     t:SetColorTexture(c[1], c[2], c[3], UI.Alpha(alpha or 1))
@@ -145,6 +375,85 @@ function UI.SetTexColor(tex, color, alpha)
     else
         tex:SetColorTexture(c[1], c[2], c[3], UI.Alpha(alpha or 1))
     end
+end
+
+---------------------------------------------------------------------------
+-- Whole pixels. The game puts each edge of a texture on a pixel of the screen, each by itself. A line a unit thick
+-- comes out a pixel thick in one place and two in another; lying on half pixels (a box 7 tall in the middle of a button
+-- 24 tall) both its edges now and then come to the same pixel - a side of the button was gone, another one with each
+-- size of the window. So: a line is a whole number of pixels thick (UI.Thin), a window stands on whole pixels
+-- (UI.Settle).
+---------------------------------------------------------------------------
+local OVER = 0.005 -- a line is this much thicker (pixels): more than the game's numbers are off, too little to see
+local HAIR = 0.16  -- a window stands this far past a whole pixel: what lies on halves in it goes all one way (of all
+                   -- such shifts the one that keeps the most things off the half at the usual screens and scales)
+
+-- a pixel of the screen, in a frame's units
+function UI.Px(frame)
+    local h = GetPhysicalScreenSize and select(2, GetPhysicalScreenSize())
+    local s = frame:GetEffectiveScale()
+    if not (h and h > 0 and s and s > 0) then return 1 end
+    return 768 / h / s
+end
+
+-- so many units (1 when not said) as whole pixels, at least one, in a frame's units
+function UI.Thickness(frame, units)
+    local px = UI.Px(frame)
+    return (math.max(1, math.floor((units or 1) / px + 0.5)) + OVER) * px
+end
+
+-- a line (a texture) that thick; side: "h" lying, "w" standing. It stays so when the scale changes (UI.FitPixels)
+local thin = setmetatable({}, { __mode = "k" })
+local function Fit1(t, how)
+    local v = UI.Thickness(t:GetParent(), how.units)
+    if how.side == "h" then t:SetHeight(v) else t:SetWidth(v) end
+end
+function UI.Thin(t, side, units)
+    local how = thin[t] or {}
+    how.side, how.units = side, units
+    thin[t] = how
+    Fit1(t, how)
+    return t
+end
+
+-- a window onto whole pixels: after it was placed, let go of, or got another size
+local settled = setmetatable({}, { __mode = "k" })
+function UI.Settle(win)
+    settled[win] = true
+    local point, rel, relPoint, x, y = win:GetPoint(1)
+    local left, bottom = win:GetLeft(), win:GetBottom()
+    if not (point and left and bottom) then return end
+    local px = UI.Px(win)
+    -- where its anchor puts it: the game may be keeping it on the screen, somewhere else
+    local kept = win.IsClampedToScreen and win:IsClampedToScreen()
+    if kept then win:SetClampedToScreen(false) end
+    local ax, ay = win:GetLeft(), win:GetBottom()
+    local tx, ty = (math.floor(left / px + 0.5) + HAIR) * px, (math.floor(bottom / px + 0.5) + HAIR) * px
+    win:SetPoint(point, rel, relPoint, (x or 0) + tx - ax, (y or 0) + ty - ay)
+    if not kept then return end
+    win:SetClampedToScreen(true)
+    -- at the right or the top edge that is past the screen: a pixel back
+    local backX = win:GetLeft() < tx - px * 0.01 and px or 0
+    local backY = win:GetBottom() < ty - px * 0.01 and px or 0
+    if backX + backY > 0 then
+        win:SetPoint(point, rel, relPoint, (x or 0) + tx - ax - backX, (y or 0) + ty - ay - backY)
+    end
+end
+
+-- another scale or screen: the lines and the windows again
+function UI.FitPixels()
+    for t, how in pairs(thin) do Fit1(t, how) end
+    for win in pairs(settled) do UI.Settle(win) end
+end
+for _, event in ipairs({ "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do
+    FT.On(event, function() FT.Debounce("pixels", 0.1, UI.FitPixels) end)
+end
+
+-- a window's scale
+function UI.Scale(win, scale)
+    if math.abs(win:GetScale() - scale) < 0.0001 then return end
+    win:SetScale(scale)
+    UI.FitPixels()
 end
 
 ---------------------------------------------------------------------------
@@ -278,6 +587,7 @@ end
 function UI.RoundTex(parent, layer, color, alpha, sub, corners, radius)
     local set = SETS[corners or "all"]
     if not (UI.Rounded() and set) then return UI.Tex(parent, layer, color, alpha, sub) end
+    UI.drawn = true
     local o = setmetatable({ isRound = true, parent = parent, set = set, want = radius, parts = {}, corners = {},
         vis = {}, shown = true }, Round)
     layer = layer or "ARTWORK"
@@ -347,6 +657,7 @@ function UI.Border(frame, color, alpha, corners, radius)
         for i = 1, 4 do
             lines[i] = frame:CreateTexture(nil, "BORDER")
             lines[i]:SetTexture(WHITE)
+            UI.Thin(lines[i], i <= 2 and "h" or "w")
             all[#all + 1] = lines[i]
         end
         for _, key in ipairs(CORNERS) do
@@ -363,10 +674,10 @@ function UI.Border(frame, color, alpha, corners, radius)
             local tl, tr = set.TOPLEFT and r or 0, set.TOPRIGHT and r or 0
             local bl, br = set.BOTTOMLEFT and r or 0, set.BOTTOMRIGHT and r or 0
             local top, bottom, left, right = lines[1], lines[2], lines[3], lines[4]
-            top:ClearAllPoints(); top:SetPoint("TOPLEFT", tl, 0); top:SetPoint("TOPRIGHT", -tr, 0); top:SetHeight(1)
-            bottom:ClearAllPoints(); bottom:SetPoint("BOTTOMLEFT", bl, 0); bottom:SetPoint("BOTTOMRIGHT", -br, 0); bottom:SetHeight(1)
-            left:ClearAllPoints(); left:SetPoint("TOPLEFT", 0, -tl); left:SetPoint("BOTTOMLEFT", 0, bl); left:SetWidth(1)
-            right:ClearAllPoints(); right:SetPoint("TOPRIGHT", 0, -tr); right:SetPoint("BOTTOMRIGHT", 0, br); right:SetWidth(1)
+            top:ClearAllPoints(); top:SetPoint("TOPLEFT", tl, 0); top:SetPoint("TOPRIGHT", -tr, 0)
+            bottom:ClearAllPoints(); bottom:SetPoint("BOTTOMLEFT", bl, 0); bottom:SetPoint("BOTTOMRIGHT", -br, 0)
+            left:ClearAllPoints(); left:SetPoint("TOPLEFT", 0, -tl); left:SetPoint("BOTTOMLEFT", 0, bl)
+            right:ClearAllPoints(); right:SetPoint("TOPRIGHT", 0, -tr); right:SetPoint("BOTTOMRIGHT", 0, br)
             for key, t in pairs(rings) do
                 t:SetTexture(Ring(r))
                 t:SetTexCoord(unpack(QUARTER[key]))
@@ -393,10 +704,11 @@ function UI.Border(frame, color, alpha, corners, radius)
     end
     local b = {}
     for i = 1, 4 do b[i] = UI.Tex(frame, "BORDER", color or "line", alpha or 1) end
-    b[1]:SetPoint("TOPLEFT"); b[1]:SetPoint("TOPRIGHT"); b[1]:SetHeight(1)
-    b[2]:SetPoint("BOTTOMLEFT"); b[2]:SetPoint("BOTTOMRIGHT"); b[2]:SetHeight(1)
-    b[3]:SetPoint("TOPLEFT"); b[3]:SetPoint("BOTTOMLEFT"); b[3]:SetWidth(1)
-    b[4]:SetPoint("TOPRIGHT"); b[4]:SetPoint("BOTTOMRIGHT"); b[4]:SetWidth(1)
+    b[1]:SetPoint("TOPLEFT"); b[1]:SetPoint("TOPRIGHT")
+    b[2]:SetPoint("BOTTOMLEFT"); b[2]:SetPoint("BOTTOMRIGHT")
+    b[3]:SetPoint("TOPLEFT"); b[3]:SetPoint("BOTTOMLEFT")
+    b[4]:SetPoint("TOPRIGHT"); b[4]:SetPoint("BOTTOMRIGHT")
+    for i = 1, 4 do UI.Thin(b[i], i <= 2 and "h" or "w") end
     frame.border = b
     function frame:SetBorderColor(c, a)
         for i = 1, 4 do UI.SetTexColor(b[i], c, a) end
@@ -445,20 +757,17 @@ end
 
 -- horizontal / vertical 1px line
 function UI.HLine(parent, color, alpha)
-    local t = UI.Tex(parent, "BORDER", color or "line", alpha or 1)
-    t:SetHeight(1)
-    return t
+    return UI.Thin(UI.Tex(parent, "BORDER", color or "line", alpha or 1), "h")
 end
 
 function UI.VLine(parent, color, alpha)
-    local t = UI.Tex(parent, "BORDER", color or "line", alpha or 1)
-    t:SetWidth(1)
-    return t
+    return UI.Thin(UI.Tex(parent, "BORDER", color or "line", alpha or 1), "w")
 end
 
 function UI.Text(parent, size, color, justify, layer)
+    UI.drawn = true
     local fs = parent:CreateFontString(nil, layer or "OVERLAY")
-    fs:SetFont(UI.FONT, size or 12, "")
+    UI.SetFont(fs, size or 12)
     local c = type(color) == "table" and color or C[color or "text"]
     fs:SetTextColor(c[1], c[2], c[3], 1)
     fs:SetJustifyH(justify or "LEFT")
@@ -625,3 +934,14 @@ function UI.Pool(owner, make)
     end
     return pool
 end
+
+---------------------------------------------------------------------------
+-- The holidays' styles hang a garland over each window (UI/Festive.lua; these stand in for it in the other styles, and
+-- until the game is started again after the update that brought that file)
+---------------------------------------------------------------------------
+-- what stands above a window: all of it, and its ledge alone
+function UI.CorniceRoom() return 0, 0 end
+-- the cornice of a window (nil: none)
+function UI.Cornice() return nil end
+-- what a picture wears (nil: nothing)
+function UI.Hat() return nil end

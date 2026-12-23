@@ -3,8 +3,7 @@
 -- post - stackable goods by quantity (all your stacks together); copies of an item that doesn't stack several at
 -- once, each its own auction (the server makes them one by one: AUCTION_MULTISELL_*); anything else one item at a
 -- time. When the server warns about the price it asks once more. Nothing is posted without your click; the item must still be
--- the same one in the same place when you click; one posting (or purchase) at a time; a posting made in the
--- game's own window meanwhile makes ours step aside.
+-- the same one in the same place when you click; one posting (or purchase) at a time.
 local ADDON, FT = ...
 local L = FT.L
 
@@ -19,9 +18,8 @@ for _, name in ipairs({ "PostCommodity", "PostItem", "ConfirmPostCommodity", "Co
     Game[name] = AH and AH[name]
 end
 local WAIT = 15
-local pending   -- { kind, itemID, loc, guid, qty, unit, duration, deposit, link, warnings, severe, multi, posted, asking,
+local pending   -- { kind, itemID, key (its version's, else the item), loc, guid, qty, unit, duration, deposit, link, warnings, severe, multi, posted, asking,
                 --   created (auctions made so far, several at once) }
-local ourCallAt -- GetTime() of our own call (to tell it from others')
 
 -- why the auction house said no, in its own words when it gave them (for the chat line)
 local function ErrorName(code)
@@ -115,7 +113,7 @@ end
 function Sell.Text(p)
     local total = p.unit * p.qty
     local cut = math.floor(total * FT.Cut())
-    local what = p.link or FT.ItemText(p.itemID, 40)
+    local what = FT.LinkText(p.link, p.key or p.itemID, 40)
     local lines = {
         p.multi and string.format(L["Post %s auctions of %s at %s each?"], FT.Num(p.qty), what, FT.Money(p.unit))
             or string.format(L["Post %s x %s at %s each?"], FT.Num(p.qty), what, FT.Money(p.unit)),
@@ -153,7 +151,7 @@ local function Done(refresh)
     local p = pending
     pending = nil
     Changed()
-    if refresh and p and FT.ahOpen then FT.Scanner.LiveNow(p.itemID) end
+    if refresh and p and FT.ahOpen then FT.Scanner.LiveNow(p.key or p.itemID) end
 end
 
 -- the server has WAIT seconds to answer the posting, or it is dropped (not while a question waits for you); several
@@ -176,7 +174,6 @@ end
 
 -- true when the auction house wants the posting confirmed (a second word) before it is made
 local function Call(p, confirm)
-    ourCallAt = GetTime()
     -- commodities by quantity; an item at its own price per auction - several copies at once each their own
     if p.kind == "commodity" then
         if confirm then return Game.ConfirmPostCommodity(p.loc, p.duration, p.qty, p.unit) end
@@ -272,7 +269,7 @@ end)
 -- posted: said in chat, and in My auctions at once (the server's list follows). n: the auctions made of several at
 -- once (all of them unless the server stopped)
 Posted = function(p, auctionID, n)
-    local what = p.link or FT.ItemText(p.itemID, 40)
+    local what = FT.LinkText(p.link, p.key or p.itemID, 40)
     local made = p.multi and math.min(n or p.qty, p.qty) or p.qty
     if p.multi and made < p.qty then
         FT.Print(string.format(L["Posted %s of %s auctions of %s at %s each: the rest didn't go through (check the auction house window)."],
@@ -293,7 +290,7 @@ Posted = function(p, auctionID, n)
     -- the deposit, for the deals journal (of the auctions made)
     if FT.Journal and made > 0 then
         local deposit = p.deposit and p.multi and math.floor(p.deposit * made / p.qty + 0.5) or p.deposit
-        FT.Journal.Posted(p.itemID, made, deposit)
+        FT.Journal.Posted(p.itemID, made, deposit, p.duration, p.key)
     end
     Done(true)
 end

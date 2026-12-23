@@ -85,6 +85,11 @@ function UI.OrderBook(parent)
         r.depth = UI.Tex(r, "BACKGROUND", "down", 0.12)
         r.depth:SetPoint("TOPRIGHT")
         r.depth:SetPoint("BOTTOMRIGHT")
+        -- lots of yours at this price: a bar at the left edge
+        r.mineBar = UI.Tex(r, "ARTWORK", "accent", 1)
+        r.mineBar:SetPoint("TOPLEFT", 1, -2)
+        r.mineBar:SetPoint("BOTTOMLEFT", 1, 2)
+        r.mineBar:SetWidth(3)
         r.price = UI.Text(r, 12, "down", "LEFT")
         r.qty = UI.Text(r, 12, "text", "RIGHT")
         r.cum = UI.Text(r, 12, "muted", "RIGHT")
@@ -94,9 +99,13 @@ function UI.OrderBook(parent)
         r:SetScript("OnEnter", function(self)
             self.hl:Show()
             if self.cumQty then
-                UI.TipText(self, string.format(L["Buy up to %s"], FT.Money(self.unit)),
-                    string.format(L["%d pcs for %s (avg %s)"], self.cumQty, FT.Money(self.cumCost),
-                        FT.Money(self.cumCost / math.max(1, self.cumQty))) .. "\n\n" .. L["Click: that many in the buy box below."])
+                local text = string.format(L["%d pcs for %s (avg %s)"], self.cumQty, FT.Money(self.cumCost),
+                    FT.Money(self.cumCost / math.max(1, self.cumQty))) .. "\n\n" .. L["Click: that many in the buy box below."]
+                if self.mineQty then
+                    text = FT.C("accent", string.format(L["Yours at this price: %s of %s"], FT.Num(self.mineQty), FT.Num(self.qtyHere)))
+                        .. "\n" .. text
+                end
+                UI.TipText(self, string.format(L["Buy up to %s"], FT.Money(self.unit)), text)
             end
         end)
         -- a level clicked: buy everything up to its price
@@ -142,6 +151,7 @@ function UI.OrderBook(parent)
         for i = #self.rows + 1, maxRows do Row(i) end
         self:Layout()
         local levels = book and book.levels or {}
+        local mine = FT.Owned.MineIn(self.itemID, book)
         local total = 0
         for _, lv in ipairs(levels) do total = total + lv[2] end
         local cum, cost = 0, 0
@@ -155,6 +165,8 @@ function UI.OrderBook(parent)
                 r.cum:SetText(FT.Num(cum))
                 r.depth:SetWidth(math.max(1, (r:GetWidth() or 200) * (total > 0 and cum / total or 0)))
                 r.unit, r.cumQty, r.cumCost = lv[1], cum, cost
+                r.qtyHere, r.mineQty = lv[2], mine[lv[1]]
+                r.mineBar:SetShown(r.mineQty ~= nil)
                 r:Show()
             else
                 r.cumQty = nil
@@ -168,7 +180,9 @@ function UI.OrderBook(parent)
             self.empty:Hide()
         end
         if book and levels[1] then
-            self.best:SetText(L["Best price"] .. ":  " .. FT.Money(levels[1][1]))
+            local own = mine[levels[1][1]]
+            self.best:SetText(L["Best price"] .. ":  " .. FT.Money(levels[1][1])
+                .. (own and FT.C("accent", "  " .. (own < levels[1][2] and L["yours too"] or L["your lot"])) or ""))
             -- partial: more auctions than the pages read (the cheapest were read): at least this many
             local qtyText = FT.Num(book.qty or total) .. (book.partial and "+" or "")
             -- two short lines that fit the narrow panel: how many / in how many auctions, then sellers / when
@@ -185,6 +199,7 @@ function UI.OrderBook(parent)
             self.listed:SetText("")
             self.updated:SetText("")
         end
+        for _, t in ipairs({ self.best, self.listed, self.updated }) do UI.Fit(t, self:GetWidth() - 24, 9) end
         self:UpdateCalc()
     end
 

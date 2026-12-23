@@ -115,6 +115,7 @@ local function Dock()
     if room >= win:GetWidth() * scale then
         win:ClearAllPoints()
         win:SetPoint("TOPLEFT", ah, "TOPRIGHT", 6, -2)
+        UI.Settle(win)
         docked = true
     end
 end
@@ -363,7 +364,7 @@ end
 -- The price key of the item a tooltip shows (its link): gear by its version ("of the Monkey": Variants.lua), and whether
 -- that version is known (seen on the auction house)
 local function TipKey(itemID, link)
-    if not (link and FT.Var and FT.Var.Equipment(itemID)) then return itemID, true end
+    if not (link and FT.Var and FT.Var.Equipment(itemID)) or FT.Var.Nameless(link) then return itemID, true end
     local key, known = FT.Var.FromLink(link)
     if not key or FT.Var.Base(key) ~= itemID then return itemID, true end
     return key, known
@@ -413,7 +414,7 @@ local function AddLines(tt, itemID, link)
         local parts = {}
         if s.ch7 then parts[#parts + 1] = L["7d"] .. " " .. FT.Pct(s.ch7) end
         if s.rsi then parts[#parts + 1] = "RSI " .. string.format("%.0f", s.rsi) end
-        local sig = FT.An.SellSignal(s)
+        local sig = FT.An.SellSignal(s, key)
         if sig ~= "NODATA" then
             parts[#parts + 1] = FT.C(FT.SIGNAL_COLORS[sig] or "muted", FT.SignalText(sig))
         end
@@ -941,6 +942,7 @@ local function Restack()
         if t:IsShown() then
             t:ClearAllPoints()
             t:SetPoint("TOP", UIParent, "TOP", 0, y)
+            UI.Settle(t)
             y = y - t:GetHeight() - 6
         end
     end
@@ -1017,7 +1019,8 @@ end
 ---------------------------------------------------------------------------
 -- Bags and bank: the Selling page's signal on each item (Settings > General, off at first) - a small round badge
 -- in the slot's lower left corner, the way ForeverNet marks crafting materials (a game icon in a round frame with a
--- coloured ring): a gold coin on green - sell, a pause sign on amber - hold (wait), a silver coin on grey - fair.
+-- coloured ring): a gold coin on green - sell, a pause sign on amber - hold (wait), a silver coin on grey - fair, a
+-- copper coin on red - to a vendor with it.
 -- The pause sign is drawn, not an icon: the game's icons blur into blots at 13 pixels. Nothing on
 -- bound items, nor while an item's price history is too short (NO DATA). The other corners are taken: the game's
 -- upgrade arrow and junk coin top left, the stack count bottom right, ForeverNet's crafting hammer top right.
@@ -1032,6 +1035,7 @@ Marks.MAX_SLOTS = 400
 Marks.ICON = {
     SELL = "Interface\\Icons\\INV_Misc_Coin_17", -- a gold coin
     FAIR = "Interface\\Icons\\INV_Misc_Coin_18", -- a silver coin
+    JUNK = "Interface\\Icons\\INV_Misc_Coin_19", -- a copper coin
     -- HOLD: a pause sign of our own (Marks.PAUSE)
 }
 -- the pause sign: two bars of the ring's amber on a dark disc
@@ -1041,6 +1045,7 @@ Marks.RING = {
     SELL = { 0.055, 0.796, 0.506, 0.95 },
     HOLD = { 0.949, 0.600, 0.149, 0.95 },
     FAIR = { 0.702, 0.729, 0.780, 0.95 },
+    JUNK = { 0.965, 0.275, 0.365, 0.95 },
 }
 Marks.RING_WIDTH = 2
 local ROUND_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
@@ -1115,6 +1120,11 @@ local function SetMark(button, info, bag, slot)
         -- gear by its version ("of the Monkey": Variants.lua) - a version not seen on the auction house yet: no mark
         local key, known = info.itemID, true
         if FT.Var and type(info.hyperlink) == "string" and FT.Var.Equipment(info.itemID) then
+            if FT.Var.Nameless(info.hyperlink) then
+                -- still being loaded: marked when its name has come
+                FT.RequestItem(info.itemID)
+                Marks.waiting = true
+            end
             if bag and slot then
                 key, known = FT.Var.ForSlot(bag, slot, info.itemID, info.hyperlink)
             else
@@ -1308,6 +1318,13 @@ end
 FT.On("FT_PRICES_CHANGED", MarksLater)
 FT.On("FT_LIVE_UPDATED", MarksLater)
 FT.On("FT_HIDDEN_CHANGED", MarksLater)
+FT.On("FT_JOURNAL_CHANGED", MarksLater) -- a lot came back unsold, or one sold
+FT.On("FT_ITEMS_LOADED", function()
+    if not Marks.waiting then return end
+    Marks.waiting = false
+    MarksLater()
+end)
+FT.On("FT_DURATION_CHANGED", MarksLater) -- another deposit
 FT.On("FT_HOUSE_USE", MarksLater)
 FT.On("FT_SETTINGS_CHANGED", function() FT.Debounce("bagMarks", 0.1, Marks.Refresh) end)
 
@@ -1382,6 +1399,7 @@ function FT.DebugReport()
     FT.Print("by profession: " .. table.concat(parts, ", "))
     local items, size = FT.Hist.Footprint()
     FT.Print("history items " .. items .. ", saved " .. size .. " chars, font " .. tostring(UI.FONT))
+    for i = math.max(1, #(FT.db.fontLog or {}) - 2), #(FT.db.fontLog or {}) do FT.Print("font, " .. FT.db.fontLog[i]) end
     local rows = FT.Market.Rows()
     FT.Print("market rows " .. tostring(rows and #rows) .. (FT.Market.Building() and ", building" or "")
         .. ((FT.Market.errors or 0) > 0 and (", errors " .. FT.Market.errors .. " (" .. tostring(FT.Market.firstError) .. ")") or ""))
@@ -1417,7 +1435,11 @@ local function LinkDialog()
     d:SetMovable(true)
     d:RegisterForDrag("LeftButton")
     d:SetScript("OnDragStart", d.StartMoving)
-    d:SetScript("OnDragStop", d.StopMovingOrSizing)
+    d:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        UI.Settle(self)
+    end)
+    UI.Settle(d)
     UI.Fill(d, "bg1")
     UI.Border(d, "line")
     local bar = UI.RoundTex(d, "ARTWORK", "accent", 1, nil, "top", UI.RADIUS - 1)

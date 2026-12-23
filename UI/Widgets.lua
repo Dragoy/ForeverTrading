@@ -115,11 +115,10 @@ function UI.Segmented(parent, options, onChange, h, width)
     end
     if width then
         local pad, size = 18, 12
-        while Natural() > width and (pad > 10 or size > 8) do
+        while Natural() > width and (pad > 10 or UI.TextSize(size) > 8) do
             if pad > 10 then pad = pad - 4 else size = size - 1 end
             for _, b in ipairs(f.buttons) do
-                local font, _, flags = b.label:GetFont()
-                b.label:SetFont(font or UI.FONT, size, flags or "")
+                UI.SetFont(b.label, size)
                 b:FitText(pad)
             end
         end
@@ -158,7 +157,7 @@ function UI.NavTabs(parent, items, onSelect)
         b:SetPoint("LEFT", x, 0)
         x = x + w
         b.line = UI.Tex(b, "OVERLAY", "accent", 1)
-        b.line:SetHeight(2)
+        UI.Thin(b.line, "h", 2)
         b.line:SetPoint("BOTTOMLEFT", 7, 0)
         b.line:SetPoint("BOTTOMRIGHT", -7, 0)
         b.line:Hide()
@@ -232,7 +231,7 @@ function UI.Input(parent, w, h, placeholder, onChange, onEnter)
     local e = CreateFrame("EditBox", nil, parent)
     e:SetSize(w or 160, UI.ControlH(h))
     e:SetAutoFocus(false)
-    e:SetFont(UI.FONT, 12, "")
+    UI.SetFont(e, 12)
     e:SetTextColor(UI.RGB("text"))
     e:SetTextInsets(8, 8, 0, 0)
     UI.Fill(e, "bg2")
@@ -266,7 +265,7 @@ function UI.Input(parent, w, h, placeholder, onChange, onEnter)
     return e
 end
 
--- A question in the addon's style (dark, light or classic):
+-- A question in the addon's style:
 -- opts = { title, text, ok, cancel, okStyle, onOK, onCancel (Cancel, Esc or closed any other way),
 --          owner (the same owner may change its question in place; another one's open question is cancelled
 --          first), okDelay (seconds the OK button waits: a price that just changed) }.
@@ -286,7 +285,10 @@ function UI.Confirm(opts)
         d:SetMovable(true)
         d:RegisterForDrag("LeftButton")
         d:SetScript("OnDragStart", d.StartMoving)
-        d:SetScript("OnDragStop", d.StopMovingOrSizing)
+        d:SetScript("OnDragStop", function(self)
+            self:StopMovingOrSizing()
+            UI.Settle(self)
+        end)
         d:SetWidth(420)
         UI.Fill(d, "bg1")
         if not UI.ClassicEdge(d, "line", { edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 16,
@@ -341,7 +343,7 @@ function UI.Confirm(opts)
     end
     d.owner = owner
     d.onOK, d.onCancel, d.accepted = opts.onOK, opts.onCancel, false
-    d:SetScale(FT.S.scale or 1)
+    UI.Scale(d, FT.S.scale or 1)
     d.title:SetText(opts.title or "ForeverTrading")
     d.text:SetText(opts.text or "")
     d.ok.style = UI.ButtonStyle(opts.okStyle or "primary")
@@ -359,6 +361,7 @@ function UI.Confirm(opts)
     d:SetHeight(54 + math.ceil(d.text:GetStringHeight()) + 20 + 26 + 16)
     d:ClearAllPoints()
     d:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
+    UI.Settle(d)
     d:Show()
     d:Raise()
 end
@@ -375,7 +378,7 @@ function UI.ClearButton(e, onClear)
         e:ClearFocus()
         if onClear then onClear() end
     end)
-    b.label:SetFont(UI.FONT, 15, "")
+    UI.SetFont(b.label, 15)
     b:SetPoint("RIGHT", -2, 0)
     b:SetFrameLevel(e:GetFrameLevel() + 3)
     b:SetTip(L["Clear"])
@@ -575,7 +578,7 @@ function UI.Dropdown(parent, w, options, onSelect)
             self.menu = m
         end
         m.owner = self
-        m:SetScale(self:GetEffectiveScale() / UIParent:GetEffectiveScale())
+        UI.Scale(m, self:GetEffectiveScale() / UIParent:GetEffectiveScale())
         local y = -4
         for i, o in ipairs(self.options) do
             local it = m.items[i]
@@ -596,6 +599,7 @@ function UI.Dropdown(parent, w, options, onSelect)
             it:SetPoint("TOPLEFT", 1, y)
             it:SetPoint("TOPRIGHT", -1, y)
             it.text:SetText(o[2])
+            if o.look then o.look(it.text) end -- drawn as what it stands for (Settings: Font, Text size)
             UI.SetTextColor(it.text, o[1] == self.value and "accent" or "text")
             it:SetScript("OnClick", function()
                 CloseMenu()
@@ -674,6 +678,7 @@ function UI.ItemClick(itemID)
     if not (IsModifiedClick and IsModifiedClick()) then return false end
     local _, _, _, _, link = FT.Item(itemID)
     if link and HandleModifiedItemClick then
+        if FT.Calc and FT.Calc.LinkClick then return FT.Calc.LinkClick(link) end
         return HandleModifiedItemClick(link)
     end
     return false
@@ -766,6 +771,7 @@ function UI.Header(parent, cols, onSort)
             b:ClearAllPoints()
             b:SetPoint("LEFT", self, "LEFT", c._x, 0)
             b:SetWidth(a and math.max(10, c._w - aw - 4) or c._w)
+            UI.Fit(b.text, a and math.max(10, c._w - aw - 4) or c._w)
         end
         self:SetSort(self.sortKey, self.sortDesc)
     end
@@ -1179,6 +1185,11 @@ function UI.List(parent, opts)
                 row.sel:SetShown(sel and true or false)
                 row.selBar:SetShown(sel and true or false)
                 opts.update(row, item, idx)
+                -- numbers are never cut short
+                for _, c in ipairs(opts.cols or {}) do
+                    local cell = row.cells[c.key]
+                    if c.justify == "RIGHT" and not c.make and cell then UI.Fit(cell, c._w) end
+                end
                 if row.live then row.live:Set(FT.Scanner.LiveTick(opts.liveID(item))) end
                 row:Show()
             else
@@ -1288,6 +1299,7 @@ function UI.Badge(parent, w, h)
         UI.SetTexColor(self.bg, color, (strength and strength >= 3) and 0.30 or 0.15)
         UI.SetTextColor(self.text, color)
         self.text:SetText(label or FT.SignalText(kind))
+        UI.Fit(self.text, (w or 64) - 6)
     end
     return f
 end
@@ -1338,7 +1350,13 @@ function UI.Stat(parent, title)
     function f:Set(value, sub)
         self.value:SetText(value or "—")
         self.sub:SetText(sub or "")
+        self:Refit()
     end
+    function f:Refit()
+        UI.Fit(self.value, self:GetWidth() - 20, 11)
+        UI.Fit(self.sub, self:GetWidth() - 20, 9, true)
+    end
+    f:HookScript("OnSizeChanged", f.Refit)
     f:EnableMouse(true)
     f:SetScript("OnEnter", function(self)
         local cut = (self.sub.IsTruncated and self.sub:IsTruncated()) or (self.value.IsTruncated and self.value:IsTruncated())

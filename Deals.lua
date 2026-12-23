@@ -63,6 +63,13 @@ local function FreshBook(id, t)
     return book
 end
 
+-- which lots of an order book can't be bought: price -> how many - your own, and your other characters' where the auction
+-- house told them (FT.Owned.MineIn); else by the list of your auctions (mine)
+local function Ours(id, book, mine)
+    if book.own and FT.Owned and FT.Owned.MineIn then return FT.Owned.MineIn(id, book) end
+    return mine
+end
+
 -- the lots under `limit` each: how many, what they cost (ours left out), the first price at or above it
 local function LotsUnder(book, limit, mine)
     local qty, cost, above = 0, 0, nil
@@ -85,7 +92,7 @@ local function ToVendor(id, p, t, mine)
     local d = { id = id, kind = "VENDOR", unit = p, target = v, t = t, perUnit = v - p }
     local book = FreshBook(id, t)
     if book then
-        local qty, cost = LotsUnder(book, v, mine)
+        local qty, cost = LotsUnder(book, v, Ours(id, book, mine))
         if qty <= 0 then return nil end
         d.qty, d.cost, d.profit = qty, cost, v * qty - cost
     else
@@ -128,7 +135,7 @@ local function ToResell(id, p, t, mine, below)
     local d = { id = id, kind = "RESELL", unit = p, t = t, fair = fair, liquidity = liq, sales = s.sales }
     local book = FreshBook(id, t)
     if book then
-        local qty, cost, above = LotsUnder(book, math.floor(fair * (1 - below)) + 1, mine)
+        local qty, cost, above = LotsUnder(book, math.floor(fair * (1 - below)) + 1, Ours(id, book, mine))
         if qty <= 0 then return nil end
         -- most of what is listed is down there: the market itself is lower now - no bargain
         local listed = s.listed or book.qty
@@ -206,6 +213,7 @@ local function Between(id, mine)
     local book = FT.Hist.BookIn(buyH, id)
     if book and book.levels and #book.levels > 0 and book.source ~= "mastercraft" and (book.t or 0) >= tb - BOOK_SLACK then
         -- the lots that bring more there than they cost (and the deposit they risk), up to what sells there
+        mineHere = Ours(id, book, mineHere)
         local qty, cost, cheap = 0, 0, 0
         for _, lv in ipairs(book.levels) do
             if lv[1] >= net - (deposit or 0) then break end
@@ -470,6 +478,7 @@ FT.On("FT_LIVE_UPDATED", function(id) D.Update(id) end)
 local C = {}
 FT.Carry = C
 local CARRY_DAYS = 14
+local GetCount = (C_Item and C_Item.GetItemCount) or GetItemCount -- (the second: older clients)
 
 -- itemID -> { buy, sell (houses), unit (bought for), target (to list at), qty, cut (there), at (taken on), had }
 local function Store()
@@ -523,7 +532,7 @@ local function Tidy()
     if not FT.db then return end
     local s, now, changed = Store(), time(), false
     for id, e in pairs(s) do
-        local count = GetItemCount and GetItemCount(id) or 0
+        local count = GetCount and GetCount(id) or 0
         if count > 0 then
             e.had = true
         elseif e.had and FT.ahHere and FT.atHouse == e.sell then

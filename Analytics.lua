@@ -485,8 +485,54 @@ local function BelowText(s, dev)
     return string.format(L["%s below the %d-day average"], FT.Pct(dev, true), (s.avgN or 0) >= 3 and FT.S.avgDays or s.avgN)
 end
 
--- for something you have or make: sell now?
-function An.SellSignal(s)
+-- Better to a vendor than to the auction house? Of an item (key: its version's) you have, by its price now and its fair
+-- price (it may come back up), the cut off, against what a vendor pays at once:
+--  * the auction house brings no more now - or more by less than its smallest deposit - and its fair price no more than
+--    the vendor's by an 8-hour deposit (else it is worth the wait): why = "price";
+--  * it came back unsold since the last sale (FT.Journal.Returns) so long that the deposits of that time and the next
+--    one eat what a sale would bring over the vendor: why = "back" (taken off after a few minutes it wasn't tried:
+--    TRIED hours in all at the least).
+-- { why, vendor, net (a sale's, the cut off), gain (net over the vendor's), back (of the journal), deposit (the next one,
+-- each) } - nil: no. The second answer: a vendor pays more now, but its fair price is worth the wait (that price).
+local TRIED = 1.5 -- (the shortest posting, 2 hours, counts)
+function An.ToVendor(key, s)
+    local vendor = FT.SellPriceKnown(key)
+    if not (vendor and s and (s.price or s.fair)) then return nil end
+    local keep = 1 - FT.Cut()
+    local now = (s.price or s.fair) * keep
+    local usual = math.max(now, (s.fair or 0) * keep)
+    if now - vendor <= vendor * FT.DepositShare(nil, 1) and usual - vendor <= vendor * FT.DepositShare(nil, 2) then
+        return { why = "price", vendor = vendor, net = now, gain = now - vendor }
+    end
+    local back = FT.Journal and FT.Journal.Returns(key)
+    if back and back.hours >= TRIED then
+        local d = FT.S.sellDuration or 2
+        local deposit = vendor * FT.DepositShare(nil, d)
+        if deposit * (back.hours / FT.Sell.Hours(d) + 1) >= usual - vendor then
+            return { why = "back", vendor = vendor, net = usual, gain = usual - vendor, back = back, deposit = deposit }
+        end
+    end
+    -- (its fair price is worth the wait then: else it was "price" above)
+    return nil, now < vendor and s.fair or nil
+end
+
+-- for something you have or make: sell now? key: its item (or version) - then a vendor is thought of too (JUNK: to a
+-- vendor with it)
+function An.SellSignal(s, key)
+    if key then
+        local v, wait = An.ToVendor(key, s)
+        if v and v.why == "back" then
+            return "JUNK", 3, string.format(L["Returns in a row: %d - the deposits eat the gain over a vendor"], v.back.n)
+        elseif v then
+            local text = v.gain >= 0.5 and L["A vendor pays %s at once, the auction house hardly more: %s after its cut"]
+                or L["A vendor pays %s, the auction house would bring %s after its cut"]
+            -- (whole coppers: 27.55 is 27 - rounded up it would read as much as the vendor's 28)
+            return "JUNK", 2, string.format(text, FT.Money(v.vendor, "short"), FT.Money(math.floor(v.net + 0.001), "short"))
+        elseif wait then
+            return "HOLD", 2, string.format(L["Now a vendor pays more (%s): better wait for its usual ~%s"],
+                FT.Money(FT.SellPriceKnown(key), "short"), FT.Money(math.floor(wait + 0.5), "short"))
+        end
+    end
     -- a buyout: worth selling a little under it now - it won't last
     if s.spike then
         return "SELL", 2, string.format(L["Price jump (buyout?): %s above its fair price ~%s - sell a little under it now, it won't last"],
@@ -520,11 +566,11 @@ function An.SellSignal(s)
 end
 
 -- for an item you have (the Selling page's list, the marks on items in your bags and bank): its sell signal - no
--- data when it isn't listed any more
+-- data when it isn't listed any more (to a vendor with it all the same, when that is better by what is known)
 function An.HoldingSignal(itemID)
-    local signal, strength, reason = An.SellSignal(An.Stats(itemID))
+    local signal, strength, reason = An.SellSignal(An.Stats(itemID), itemID)
     local _, _, _, _, gone = FT.Price(itemID)
-    if gone then signal = "NODATA" end
+    if gone and signal ~= "JUNK" then signal = "NODATA" end
     return signal, strength, reason
 end
 
@@ -571,6 +617,7 @@ FT.SIGNAL_COLORS = {
     AVOID = "down", LOSS = "down",
     FAIR = "muted", NODATA = "dim",
     VENDOR = "up", RESELL = "blue", UNDERCUT = "down", HOUSES = "accent",
+    JUNK = "down", -- what you have: to a vendor with it (VENDOR is a deal: bought for the vendor)
 }
 
 function FT.SignalText(kind)
@@ -578,7 +625,7 @@ function FT.SignalText(kind)
         SELL = L["SELL"], BUY = L["BUY"], CRAFT = L["CRAFT"], HOLD = L["HOLD"], WATCH = L["WATCH"],
         EXPENSIVE = L["PRICEY"], RISKY = L["RISKY"], AVOID = L["AVOID"], LOSS = L["LOSS"], FAIR = L["FAIR"],
         NODATA = L["NO DATA"], VENDOR = L["TO VENDOR"], RESELL = L["RESELL"], UNDERCUT = L["UNDERCUT"],
-        HOUSES = L["CARRY OVER"],
+        HOUSES = L["CARRY OVER"], JUNK = L["TO VENDOR"],
     }
     return names[kind] or kind
 end

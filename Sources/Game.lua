@@ -307,12 +307,24 @@ local function IsBound(bag, slot, known)
     return false
 end
 
+-- An item the game hasn't loaded yet has no name in its link: gear of any version. Asked for; what was read with it is read
+-- again once names have come (FT_ITEMS_LOADED)
+local waiting = false
+local function Await(id, link)
+    if not (FT.Var and FT.Var.Nameless(link)) then return false end
+    FT.RequestItem(id)
+    waiting = true
+    return true
+end
+
 -- what bags hold: count by item (not bound), the bound items, and gear by its version ("of the Monkey": Variants.lua) -
--- versions: version key -> count, unknown: item -> how many are of a version not known yet (no price: not another's)
+-- versions: version key -> count, unknown: item -> how many are of a version not known yet (no price: not another's);
+-- the last answer: how many slots there are
 local function ReadBags(bags)
-    local counts, bound, versions, unknown = {}, {}, {}, {}
+    local counts, bound, versions, unknown, slots = {}, {}, {}, {}, 0
     for _, bag in ipairs(bags) do
         for slot = 1, (NumSlots and NumSlots(bag) or 0) do
+            slots = slots + 1
             local id, count, isBound, link = SlotInfo(bag, slot)
             if id then
                 if IsBound(bag, slot, isBound) then
@@ -320,6 +332,7 @@ local function ReadBags(bags)
                 else
                     counts[id] = (counts[id] or 0) + count
                     if FT.Var and link and FT.Var.Equipment(id) then
+                        Await(id, link)
                         local key, known = FT.Var.ForSlot(bag, slot, id, link)
                         if not known then
                             unknown[id] = (unknown[id] or 0) + count
@@ -331,7 +344,7 @@ local function ReadBags(bags)
             end
         end
     end
-    return counts, bound, versions, unknown
+    return counts, bound, versions, unknown, slots
 end
 
 local function MyInv()
@@ -376,15 +389,17 @@ FT.BankIDs = BankList
 
 -- What this character carries that the auction house could take (not bound): stackable goods one entry per
 -- item (all its stacks together), everything else one entry per bag slot.
--- { id, count, gear, bag, slot (the first), link, slots = { { bag, slot, count }, ... } }
+-- { id, count, gear, bag, slot (the first), link, slots = { { bag, slot, count }, ... }, loading (by the game, still) }
 local GetItem = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 -- an item that doesn't stack, as one version of it: its link up to its suffix ("of the Bear") - its unique number and
 -- what follows (the level it was seen at...) left out - and the name it shows: a random enchantment ("of the Monkey")
 -- is in the name whatever field of the link holds it (WoW Forever's links keep it elsewhere: its versions went as one
--- and were posted at one price); copies alike in this go as one, the auction house lists them so
+-- and were posted at one price); copies alike in this go as one, the auction house lists them so. No name yet (the game
+-- is loading the item): each copy by itself, with its unique number
 local function VersionKey(id, link)
     local str = type(link) == "string" and link:match("|H(item:[^|]+)|h")
     if not str then return tostring(id) end
+    if link:find("|h[]|h", 1, true) then return str end
     local parts, n = {}, 0
     for field in (str .. ":"):gmatch("([^:]*):") do
         n = n + 1
@@ -403,7 +418,9 @@ function FT.BagItems()
             local id, count, isBound, link = SlotInfo(bag, slot)
             if id and not IsBound(bag, slot, isBound) then
                 local stack = select(8, GetItem(id))
-                if stack == 1 then
+                -- (weapons and armor never stack: known before the game has loaded the item)
+                local loading = Await(id, link) or not stack
+                if stack == 1 or (not stack and FT.Var and FT.Var.Equipment(id)) then
                     -- one row per version: its copies together (another version has its own)
                     local key = "v:" .. VersionKey(id, link)
                     local e = byVersion[key]
@@ -419,6 +436,7 @@ function FT.BagItems()
                         out[#out + 1] = e
                     end
                     e.count = e.count + 1
+                    e.loading = e.loading or loading
                     e.slots[#e.slots + 1] = { bag, slot, 1 }
                 else
                     local e = byID[id]
@@ -428,6 +446,7 @@ function FT.BagItems()
                         out[#out + 1] = e
                     end
                     e.count = e.count + count
+                    e.loading = e.loading or loading
                     e.slots[#e.slots + 1] = { bag, slot, count }
                 end
             end
@@ -436,40 +455,116 @@ function FT.BagItems()
     return out
 end
 
-local bankOpen = false
+---------------------------------------------------------------------------
+-- What is where: the bags, and the bank or the mailbox you stand at, read together half a second after the last thing
+-- moved. Leaving it sooner (a click and Escape), its content can't be read any more - what the bags got came from there
+-- then, what they lost went into the bank (before 1.1.2027 it was counted twice, or not at all, until the next visit).
+---------------------------------------------------------------------------
+local at              -- the window open: "bank", "mail", "other" (a merchant, the guild's bank...) or nil
+local left            -- the one left a moment ago: { where, at }
+local due = false     -- something moved, not read yet
+local movedAt         -- when the bags last changed (nil: read since)
+local lettersCame = false -- the mailbox's list has come since it was opened
+local LATE = 1.5      -- seconds the server's answer to your last click there may come after you have left
+
+local function InvChanged()
+    FT.Debounce("invChanged", 1, function() FT.Fire("FT_INVENTORY_CHANGED") end)
+end
+
+-- was: what the bags held before; where: "bank" or "mail"
+local function Moved(inv, was, where)
+    if not inv[where] then return end -- (never seen)
+    for _, part in ipairs({ "", "V", "U" }) do -- the items, their versions, the copies of a version not known
+        local before, now, there = was[part] or {}, inv["bags" .. part] or {}, inv[where .. part]
+        local ids = {}
+        for id in pairs(before) do ids[id] = true end
+        for id in pairs(now) do ids[id] = true end
+        for id in pairs(there and ids or {}) do
+            local got = (now[id] or 0) - (before[id] or 0)
+            if got > 0 and there[id] or got < 0 and where == "bank" then
+                local n = (there[id] or 0) - got
+                there[id] = n > 0 and n or nil
+            end
+        end
+    end
+    -- never more of a version there than of the item
+    for key, n in pairs(inv[where .. "V"] or {}) do
+        local all = FT.Var and inv[where][FT.Var.Base(key)] or 0
+        if n > all then inv[where .. "V"][key] = all > 0 and all or nil end
+    end
+end
+
 function G.ScanBags()
     if not FT.charKey then return end
     local inv = MyInv()
+    local was = { [""] = inv.bags, V = inv.bagsV, U = inv.bagsU }
     inv.bags, inv.bagsBound, inv.bagsV, inv.bagsU = ReadBags(BagList())
     inv.t = time()
-    FT.Debounce("invChanged", 1, function() FT.Fire("FT_INVENTORY_CHANGED") end)
+    if left and movedAt and movedAt - left.at < LATE then Moved(inv, was, left.where) end
+    movedAt = nil
+    InvChanged()
 end
 
 function G.ScanBank()
-    if not (FT.charKey and bankOpen) then return end
+    if not (FT.charKey and at == "bank") then return end
+    local counts, bound, versions, unknown, slots = ReadBags(BankList())
+    if slots == 0 then return end -- nothing told of it: what was known stays
     local inv = MyInv()
-    inv.bank, inv.bankBound, inv.bankV, inv.bankU = ReadBags(BankList())
+    inv.bank, inv.bankBound, inv.bankV, inv.bankU = counts, bound, versions, unknown
     inv.bankT = time()
-    FT.Debounce("invChanged", 1, function() FT.Fire("FT_INVENTORY_CHANGED") end)
+    InvChanged()
 end
 
-FT.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(3, G.ScanBags) end)
+function G.Scan()
+    due = false
+    G.ScanBags()
+    G.ScanBank()
+    G.ScanMail()
+end
+local function Later()
+    due = true
+    FT.Debounce("bagScan", 0.5, G.Scan)
+end
+
+local function Leave(where)
+    if at and at ~= where then return end -- somewhere else already: seen to when you came there
+    at = nil
+    left = { where = where, at = GetTime() }
+    if due then G.Scan() end
+end
+-- another window opens (before the last one closes, or after): what moves from here on has nothing to do with that one
+local function Arrive(where)
+    if at and at ~= where then Leave(at) elseif due then G.Scan() end
+    left, at = nil, where
+end
+
+FT.On("PLAYER_ENTERING_WORLD", function() C_Timer.After(3, G.Scan) end)
 -- at the auction house the game tells each item's version for sure (its sell window's key): the bags read again
-FT.On("AUCTION_HOUSE_SHOW", function() C_Timer.After(1, G.ScanBags) end)
-FT.On("BAG_UPDATE_DELAYED", function() FT.Debounce("bagScan", 0.5, function() G.ScanBags(); G.ScanBank() end) end)
-FT.On("BANKFRAME_OPENED", function()
-    bankOpen = true
-    C_Timer.After(0.3, G.ScanBank)
+FT.On("AUCTION_HOUSE_SHOW", function() C_Timer.After(1, G.Scan) end)
+FT.On("BAG_UPDATE_DELAYED", function()
+    movedAt = GetTime()
+    Later()
 end)
-FT.On("BANKFRAME_CLOSED", function() bankOpen = false end)
-FT.On("PLAYERBANKSLOTS_CHANGED", function() FT.Debounce("bankScan", 0.5, G.ScanBank) end)
+FT.On("BANKFRAME_OPENED", function()
+    Arrive("bank")
+    C_Timer.After(0.3, function() if at == "bank" then G.Scan() end end)
+end)
+FT.On("BANKFRAME_CLOSED", function() Leave("bank") end)
+FT.On("PLAYERBANKSLOTS_CHANGED", Later)
+-- a bank tab (its bags come after yours): the game may tell what is in it only now
+FT.On("BAG_UPDATE", function(bag)
+    if at == "bank" and type(bag) == "number" and bag > (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) then Later() end
+end)
+FT.On("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", function(kind)
+    local T = Enum and Enum.PlayerInteractionType or {}
+    if kind ~= T.Banker and kind ~= T.CharacterBanker and kind ~= T.AccountBanker and kind ~= T.MailInfo then Arrive("other") end
+end)
 
 ---------------------------------------------------------------------------
 -- Mailbox (what you bought waits there) and gold
 ---------------------------------------------------------------------------
-local mailOpen = false
 function G.ScanMail()
-    if not (FT.charKey and mailOpen and GetInboxNumItems and GetInboxItem) then return end
+    if not (FT.charKey and at == "mail" and lettersCame and GetInboxNumItems and GetInboxItem) then return end
     local counts, versions, unknown = {}, {}, {}
     local slots = ATTACHMENTS_MAX_RECEIVE or 12
     for i = 1, GetInboxNumItems() do
@@ -481,6 +576,7 @@ function G.ScanMail()
                 counts[itemID] = (counts[itemID] or 0) + count
                 -- gear by its version: known by its name here (no auction house key for a letter)
                 if FT.Var and link and FT.Var.Equipment(itemID) then
+                    Await(itemID, link)
                     local key, known = FT.Var.FromLink(link)
                     if not known then
                         unknown[itemID] = (unknown[itemID] or 0) + count
@@ -493,12 +589,25 @@ function G.ScanMail()
     end
     local inv = MyInv()
     inv.mail, inv.mailT, inv.mailV, inv.mailU = counts, time(), versions, unknown
-    FT.Debounce("invChanged", 1, function() FT.Fire("FT_INVENTORY_CHANGED") end)
+    InvChanged()
 end
 
-FT.On("MAIL_SHOW", function() mailOpen = true end)
-FT.On("MAIL_CLOSED", function() mailOpen = false end)
-FT.On("MAIL_INBOX_UPDATE", function() FT.Debounce("mailScan", 0.5, G.ScanMail) end)
+FT.On("MAIL_SHOW", function()
+    Arrive("mail")
+    lettersCame = false
+end)
+FT.On("MAIL_CLOSED", function() Leave("mail") end)
+FT.On("MAIL_INBOX_UPDATE", function()
+    if at ~= "mail" then return end
+    lettersCame = true
+    Later()
+end)
+-- names have come: what was read without them once more
+FT.On("FT_ITEMS_LOADED", function()
+    if not waiting then return end
+    waiting = false
+    G.Scan()
+end)
 
 local function SaveMoney()
     local c = FT.charKey and FT.db.chars[FT.charKey]

@@ -137,7 +137,7 @@ function UI.MoreButton(chart, getID)
         local id = getID()
         if id then FT.ShowDetail(id) end
     end)
-    b.label:SetFont(UI.FONT, 11, "")
+    UI.SetFont(b.label, 11)
     b:FitText(14)
     b:SetPoint("TOPRIGHT", -3, -2)
     b:SetFrameLevel(chart:GetFrameLevel() + 14)
@@ -206,6 +206,8 @@ local function PlaceStrip(w, sw)
         pr:ClearAllPoints()
         pr:SetPoint("TOPLEFT", 10 + col * cw, -4 - row * 34)
         pr:SetWidth(cw - 6)
+        UI.Fit(pr.label, cw - 6)
+        UI.Fit(pr.value, cw - 6)
     end
 end
 
@@ -278,11 +280,12 @@ local function New(index)
     -- a shadow round it and a clear edge: it stands out from the main window under it
     if UI.theme ~= "classic" then
         local light = UI.theme == "light"
+        local _, ledge = UI.CorniceRoom() -- (a holiday's style) round the cornice too
         w.shadowOut = UI.RoundTex(w, "BACKGROUND", "black", light and 0.06 or 0.22, -8, nil, 9)
-        w.shadowOut:SetPoint("TOPLEFT", -8, 8)
+        w.shadowOut:SetPoint("TOPLEFT", -8, 8 + ledge)
         w.shadowOut:SetPoint("BOTTOMRIGHT", 8, -8)
         w.shadowIn = UI.RoundTex(w, "BACKGROUND", "black", light and 0.10 or 0.32, -8, nil, 6)
-        w.shadowIn:SetPoint("TOPLEFT", -4, 4)
+        w.shadowIn:SetPoint("TOPLEFT", -4, 4 + ledge)
         w.shadowIn:SetPoint("BOTTOMRIGHT", 4, -4)
     end
     UI.Fill(w, "bg0")
@@ -310,9 +313,11 @@ local function New(index)
     end)
     header:SetScript("OnDragStop", function()
         w:StopMovingOrSizing()
+        UI.Settle(w)
         SavePos(w)
     end)
     w.header = header
+    UI.Cornice(w, header, "accent", 0.55)
     local hl = UI.HLine(header, "line")
     hl:SetPoint("BOTTOMLEFT")
     hl:SetPoint("BOTTOMRIGHT")
@@ -328,7 +333,7 @@ local function New(index)
     w.sub:SetPoint("TOPLEFT", w.name, "BOTTOMLEFT", 0, -6)
 
     local close = UI.Button(header, "×", 30, 30, "ghost", function() w:Hide() end)
-    close.label:SetFont(UI.FONT, 18, "")
+    UI.SetFont(close.label, 18)
     w.close = close
     w.sizes = SizeButtons(w, header)
     w.sizes:SetPoint("RIGHT", close, "LEFT", -6, 0)
@@ -492,7 +497,7 @@ Layout = function(w)
         w.ind:SetJustifyV("TOP")
         if w.ind.SetWordWrap then w.ind:SetWordWrap(true) end
         if w.ind.SetMaxLines then w.ind:SetMaxLines(2) end
-        w.chartTop = y + 30 + 6
+        w.chartTop = y + 2 * UI.TextSize(11) + 8 + 6
     else
         if w.ind.SetWordWrap then w.ind:SetWordWrap(false) end
         if w.ind.SetMaxLines then w.ind:SetMaxLines(1) end
@@ -526,6 +531,7 @@ SetCompact = function(w, on)
     w.compact = on and true or false
     Saved(w).compact = w.compact
     Layout(w)
+    UI.Settle(w)
     if w.id and w:IsShown() then Refresh(w, true) end
 end
 
@@ -715,6 +721,7 @@ function FT.ShowDetail(id, into)
     w:Raise()
     Touch(w)
     Layout(w)
+    UI.Settle(w)
     Refresh(w, same)
     -- with the auction house open its search goes out now
     FT.Scanner.LiveNow(id)
@@ -722,7 +729,7 @@ end
 
 -- Settings: the window scale changed
 function D.Rescale(scale)
-    for _, w in ipairs(wins) do w:SetScale(scale or 1) end
+    for _, w in ipairs(wins) do UI.Scale(w, scale or 1) end
 end
 
 FT.On("FT_LIVE_UPDATED", function(id)
@@ -738,5 +745,6 @@ end
 FT.On("FT_PRICES_CHANGED", Later)
 FT.On("FT_SCAN_DONE", Later)
 FT.On("FT_ITEMS_LOADED", Later)
+FT.On("FT_FONT", Later)
 FT.On("FT_HOUSE_CHANGED", Later)
 FT.On("FT_WATCH_CHANGED", function() EachShown(UpdateWatch) end)

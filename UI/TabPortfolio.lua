@@ -24,7 +24,7 @@ local function NameCell(row)
 end
 
 -- a sell signal as a number to sort by: worth selling first, the strongest first
-local SIGNAL_RANK = { SELL = 4, HOLD = 3, FAIR = 2, NODATA = 1 }
+local SIGNAL_RANK = { SELL = 5, JUNK = 4, HOLD = 3, FAIR = 2, NODATA = 1 }
 
 local SORT_GET = {
     name = function(x) return FT.Name(x.id) end,

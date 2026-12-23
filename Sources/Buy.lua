@@ -6,9 +6,8 @@
 --    under the key known for it (that version sold out since the scan): the item is looked up by name, its cheapest
 --    key searched.
 -- A purchase that fails is kept (FT.db.buyLog, the last 20) for a report.
--- Nothing is bought without your click on the question that shows the server's price. One purchase at a time;
--- a purchase made in the game's own window (or by another addon) meanwhile makes ours step aside; a purchase
--- the server doesn't answer is dropped after a while.
+-- Nothing is bought without your click on the question that shows the server's price. One purchase at a time; a
+-- purchase the server doesn't answer is dropped after a while.
 local ADDON, FT = ...
 local L = FT.L
 
@@ -24,7 +23,6 @@ for _, name in ipairs({ "StartCommoditiesPurchase", "ConfirmCommoditiesPurchase"
 end
 local WAIT = 15          -- seconds the server has to answer (a quote, a search, a purchase)
 local pending            -- the purchase: { kind = "commodity" | "item", itemID, qty, expected, key, ... }
-local ourCallAt          -- GetTime() of our own call to the auction house (to tell it from others')
 
 local function Name(id)
     return FT.ItemText(id, 40)
@@ -106,10 +104,18 @@ function B.Busy()
     return pending ~= nil
 end
 
+-- it is over: its order book read at once (searches wait only while the server is asked: p.held)
+local function ReadAgain(p)
+    if not FT.ahOpen then return end
+    local S = FT.Scanner
+    if S.otherAt == p.held then S.otherAt = 0 end
+    S.LiveNow(p.itemID)
+end
+
 local function Done(refresh)
     local p = pending
     pending = nil
-    if refresh and p and FT.ahOpen then FT.Scanner.LiveNow(p.itemID) end
+    if refresh and p then ReadAgain(p) end
 end
 
 -- the server has WAIT seconds to answer, or the purchase is dropped (not while the question waits for you)
@@ -187,10 +193,11 @@ function B.Start(itemID, qty, expectedUnit)
     qty = math.floor(qty or 1)
     if not itemID or qty < 1 then return false end
     -- live searches wait while we talk to the server
-    FT.Scanner.otherAt = GetTime()
+    local held = GetTime()
+    FT.Scanner.otherAt = held
     local p
     if commodity then
-        p = { kind = "commodity", itemID = itemID, qty = qty, expected = expectedUnit }
+        p = { kind = "commodity", itemID = itemID, qty = qty, expected = expectedUnit, held = held }
         -- as the game's window: no more than others sell now (the server refuses more - "the price isn't available")
         local got, cost, all, full = B.Available(itemID, qty)
         local unit
@@ -208,7 +215,6 @@ function B.Start(itemID, qty, expectedUnit)
         end
         pending = p
         Arm(p)
-        ourCallAt = GetTime()
         -- the unit price as the game's window gives it (when the game's results tell it)
         local ok
         if unit then ok = pcall(Game.StartCommoditiesPurchase, itemID, qty, unit)
@@ -222,7 +228,7 @@ function B.Start(itemID, qty, expectedUnit)
     else
         local S = FT.Scanner
         local key, how = S.KeyFor(itemID)
-        p = { kind = "item", itemID = itemID, qty = 1, expected = expectedUnit, key = key, how = how }
+        p = { kind = "item", itemID = itemID, qty = 1, expected = expectedUnit, key = key, how = how, held = held }
         -- a version of an item: only that version (its suffix) when looked up by name
         if FT.Var and FT.Var.Is(itemID) then p.base, p.suffix = FT.Var.Base(itemID), FT.Var.Suffix(itemID) end
         pending = p
@@ -315,7 +321,7 @@ FT.On("COMMODITY_PRICE_UNAVAILABLE", function()
         FT.Print(L["The price isn't available any more: the lots changed. Try again."])
     end
     Log(p, "unavailable", { all = all, full = full })
-    if FT.ahOpen then FT.Scanner.LiveNow(p.itemID) end
+    ReadAgain(p)
 end)
 
 FT.On("COMMODITY_PURCHASE_SUCCEEDED", function()

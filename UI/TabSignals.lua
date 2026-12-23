@@ -51,6 +51,7 @@ local function Column(parent, title, sub)
             row.name:SetText(FT.ItemText(x.id, 30))
             row.reason:SetText(x.reason or "")
             row.value:SetText(x.value or "")
+            row.name:SetPoint("RIGHT", row, "RIGHT", -math.max(100, math.ceil(row.value:GetStringWidth()) + 18), 0)
             row.badge:Set(x.signal, x.label, x.strength)
         end,
         -- a heading (the crafts at risk): none of a row's own parts
@@ -87,7 +88,7 @@ end
 -- What goes in each column
 ---------------------------------------------------------------------------
 local function Collect()
-    local sell, craft, buy, hold, risky = {}, {}, {}, {}, {}
+    local sell, craft, buy, hold, risky, junk = {}, {}, {}, {}, {}, {}
     local judged, early = 0, 0 -- items with a sell / buy signal, and those without enough history for one
 
     -- what you own (not the items you never sell: FT.IsHidden)
@@ -100,6 +101,11 @@ local function Collect()
                 sell[#sell + 1] = { id = h.id, signal = "SELL", strength = h.strength, reason = h.reason,
                     value = FT.Num(h.qty) .. FT.C("dim", " x ") .. FT.Money(h.price, "short"), sortV = h.value * h.strength,
                     tip = string.format(L["You have %s: worth %s"], FT.Num(h.qty), FT.Money(h.value)) }
+            elseif h.signal == "JUNK" then
+                -- the auction house brings no more than a vendor (or it keeps coming back): under what sells
+                local vendor = FT.SellPriceKnown(h.id) or 0
+                junk[#junk + 1] = { id = h.id, signal = "JUNK", strength = h.strength, reason = h.reason, tip = h.reason,
+                    value = FT.Num(h.qty) .. FT.C("dim", " x ") .. FT.Money(vendor, "short"), sortV = vendor * h.qty }
             elseif h.signal == "HOLD" then
                 hold[#hold + 1] = { id = h.id, signal = "HOLD", strength = h.strength, reason = h.reason,
                     value = FT.Num(h.qty) .. FT.C("dim", " x ") .. FT.Money(h.price, "short"), sortV = h.value }
@@ -171,17 +177,18 @@ local function Collect()
     end
 
     local function Sort(t) table.sort(t, function(a, b) return (a.sortV or 0) > (b.sortV or 0) end) end
-    Sort(sell); Sort(craft); Sort(buy); Sort(hold); Sort(risky)
-    return sell, craft, buy, hold, judged > 0 and early >= judged * 0.8, risky
+    Sort(sell); Sort(craft); Sort(buy); Sort(hold); Sort(risky); Sort(junk)
+    return sell, craft, buy, hold, judged > 0 and early >= judged * 0.8, risky, junk
 end
 
--- the craft column: the sure crafts, then those at risk under a heading of their own
-local function CraftColumn(craft, risky)
-    if #risky == 0 then return craft end
+-- a column of two parts: the main rows, then the others under a heading of their own (the crafts at risk, what a vendor
+-- should have)
+local function WithPart(main, title, others)
+    if #others == 0 then return main end
     local out = {}
-    for _, x in ipairs(craft) do out[#out + 1] = x end
-    out[#out + 1] = { _group = true, title = L["Craft at risk"], count = #risky }
-    for _, x in ipairs(risky) do out[#out + 1] = x end
+    for _, x in ipairs(main) do out[#out + 1] = x end
+    out[#out + 1] = { _group = true, title = title, count = #others }
+    for _, x in ipairs(others) do out[#out + 1] = x end
     return out
 end
 
@@ -618,7 +625,7 @@ function T.Refresh()
     end
     T.rules:SetText(string.format(L["Sell: %d%% above the %d-day average or RSI 70+.  Buy: %d%% below or RSI 30-.  Craft: profit from %s and margin from %d%%."],
         FT.S.sellAbove, FT.S.avgDays, FT.S.buyBelow, FT.Money(FT.S.minProfit, "short"), FT.S.minMargin))
-    local sell, craft, buy, hold, tooEarly, risky = Collect()
+    local sell, craft, buy, hold, tooEarly, risky, junk = Collect()
     -- selling and buying compare today with the days before: without them, say so
     local early = L["Too little price history yet: sell and buy signals need at least 3 days of prices before today. A full scan every day fills it."]
     local empty = {
@@ -627,7 +634,7 @@ function T.Refresh()
         tooEarly and early or L["None of your materials is on a dip."],
         L["Nothing to worry about."],
     }
-    local lists = { sell, craft, buy, hold, risky }
+    local lists = { sell, craft, buy, hold, risky, junk }
     -- a search: only what matches, in every column
     local matches = FT.NameMatcher(T.search)
     if matches then
@@ -639,15 +646,17 @@ function T.Refresh()
             lists[i] = kept
         end
     end
-    risky = lists[5]
+    risky, junk = lists[5], lists[6]
     local counts = { #lists[1], #lists[2], #lists[3], #lists[4] }
-    lists[2] = CraftColumn(lists[2], risky)
+    lists[1] = WithPart(lists[1], L["To a vendor"], junk)
+    lists[2] = WithPart(lists[2], L["Craft at risk"], risky)
     for i, c in ipairs(cols) do
         c.list:SetEmptyText(matches and L["Nothing matches"] or empty[i])
         c.list:SetItems(lists[i], true)
         local count = counts[i] > 0 and tostring(counts[i]) or ""
-        -- the crafts at risk: after the sure ones' count
+        -- the crafts at risk, what a vendor should have: after the count of the others
         if i == 2 and #risky > 0 then count = count .. FT.C("accent", (count ~= "" and " + " or "") .. #risky) end
+        if i == 1 and #junk > 0 then count = count .. FT.C("down", (count ~= "" and " + " or "") .. #junk) end
         c.count:SetText(count)
     end
 end

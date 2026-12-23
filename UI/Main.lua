@@ -9,7 +9,8 @@ local TAB_ORDER = { "market", "craft", "signals", "portfolio", "sell", "settings
 local TAB_LABELS = { market = "Market", craft = "Craft", signals = "Signals", portfolio = "Portfolio", sell = "Selling",
     settings = "Settings" }
 
-local win, nav, content, ticker, statusLeft, statusRight, scanDot, scanText, sizeBox, gearBtn, brand
+local win, nav, content, ticker, statusLeft, statusRight, scanDot, scanText, sizeBox, gearBtn, brand, cardBtn
+local PlaceCard -- (below, with the buttons of the scans)
 local lastPage = "market"
 local pages = {}
 
@@ -46,11 +47,13 @@ local function PlaceWindow()
     local p = FT.db.frame
     local mode = SizeMode()
     win:ClearAllPoints()
+    -- (the whole screen's stays where it is put; kept on the screen it would be pushed off its pixels)
+    win:SetClampedToScreen(mode ~= "max")
     if mode == "max" then
-        -- the whole screen, whatever the window's scale (Settings)
+        -- the whole screen, whatever the window's scale (Settings) - under its cornice (a holiday's style)
         local scale = win:GetScale()
-        win:SetSize(UIParent:GetWidth() / scale, UIParent:GetHeight() / scale)
-        win:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        win:SetSize(UIParent:GetWidth() / scale, UIParent:GetHeight() / scale - UI.CorniceRoom())
+        win:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 0)
     else
         local size = SIZES[mode]
         win:SetSize(size[1], size[2])
@@ -60,7 +63,9 @@ local function PlaceWindow()
             win:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
         end
     end
+    UI.Settle(win)
     UpdateSizeButtons()
+    PlaceCard()
 end
 
 function FT.ResetWindow()
@@ -373,7 +378,7 @@ local function BuildScanBox(header, anchor, closeButton)
         if FT.Share.Status() then FT.Share.Stop() else FT.Share.Ask(true) end
     end)
     f.share:FitText(24)
-    f.share.text = L["Exchange"]
+    f.share.text, f.share.usual = L["Exchange"], f.share:GetWidth()
     f.share:SetTip(L["Price exchange"], L["Ask ForeverTrading users in your guild and group for fresher prices of the whole market. Works anywhere, no auction house needed. (Settings > Exchange: by itself when your prices are more than an hour old.)"])
     f.stop = UI.Button(f, L["Stop"], 10, 22, "down", function() FT.Scanner.Stop("user") end)
     f.stop:FitText(20)
@@ -451,6 +456,7 @@ function FT.UpdateScanBox()
         f.share.text = label
         f.share:SetLabel(label)
         f.share:FitText(24)
+        if not kind then f.share.usual = f.share:GetWidth() end
     end
     f.share:SetActive(kind ~= nil)
     if (kind ~= nil) ~= f.share.running then
@@ -481,6 +487,32 @@ function FT.UpdateScanBox()
         f.full:SetTip(L["Full scan"], L["The whole auction house in a few seconds: the lowest price and how many are listed of every item. Any time. (Settings > Scanning: a deep scan reads every auction and order book, once every 15 minutes.)"])
         f.mine:SetTip(L["My items"], L["Only what matters to you: what your recipes make and use, your watchlist and what you own - one search each, cheapest first. Any time; it pauses while you search yourself."])
     end
+    PlaceCard()
+end
+
+-- The New Year's card in its envelope (UI/Card.lua), on its days only: in the middle of what is free between the name of the
+-- last page and what stands on the right - the exchange, or a scan's progress. No room (the largest letters in the compact
+-- window, the full-screen one on a small screen): not there.
+local CARD_ROOM = 8 -- free on each side of it at least
+function PlaceCard()
+    local c, f = cardBtn, scanBox
+    if not (c and f) then return end
+    local on = FT.Card.Holidays()
+    local from = on and nav.tabs[#nav.tabs].text:GetRight()
+    local share = f.share:IsShown() and f.share
+    local to = on and (share or f.text):GetLeft()
+    local half = c:GetWidth() / 2 + CARD_ROOM
+    on = from and to and to - from >= 2 * half or false
+    if on then
+        local middle = (from + to) / 2
+        -- the label of the exchange is longer while it runs, by a little more or less with every number: the card stays where
+        -- it is, as long as there is room for it there
+        local calm = share and (from + share:GetRight() - share.usual) / 2
+        if calm and calm + half <= to then middle = calm end
+        c:ClearAllPoints()
+        c:SetPoint("CENTER", nav, "RIGHT", middle - nav:GetRight(), 0)
+    end
+    c:SetShown(on)
 end
 
 ---------------------------------------------------------------------------
@@ -517,15 +549,18 @@ local function Build()
     end)
     header:SetScript("OnDragStop", function()
         win:StopMovingOrSizing()
+        UI.Settle(win)
         SavePos()
     end)
     local hl = UI.HLine(header, "line")
     hl:SetPoint("BOTTOMLEFT")
     hl:SetPoint("BOTTOMRIGHT")
+    UI.Cornice(win, header)
 
     local logo = UI.Icon(header, 24)
     logo:SetIcon("Interface\\Icons\\INV_Misc_Coin_02")
     logo:SetPoint("LEFT", 14, 0)
+    UI.Hat(logo)
     local brand1 = UI.Text(header, 15, "accent")
     brand1:SetPoint("LEFT", logo, "RIGHT", 10, 0)
     brand1:SetText("FOREVER")
@@ -547,7 +582,7 @@ local function Build()
     nav:SetPoint("LEFT", houseChip, "RIGHT", 14, 0)
 
     local close = UI.Button(header, "×", 30, 30, "ghost", function() win:Hide() end)
-    close.label:SetFont(UI.FONT, 18, "")
+    UI.SetFont(close.label, 18)
     close:SetPoint("RIGHT", -8, 0)
 
     local sizes = BuildSizeButtons(header, close)
@@ -617,9 +652,10 @@ local function Build()
     scanDot = UI.Dot(header, 7, "dim", 1, "OVERLAY")
     scanDot:SetPoint("RIGHT", scanText, "LEFT", -7, 0)
     BuildScanBox(header, scanDot, calcBtn)
+    cardBtn = FT.Card and FT.Card.Button(header)
     FT.UpdateScanBox()
     -- what the tour points at
-    FT.MainRefs = { nav = nav, pill = pill, house = houseChip, gear = gearBtn, scan = scanBox }
+    FT.MainRefs = { nav = nav, pill = pill, house = houseChip, gear = gearBtn, scan = scanBox, card = cardBtn }
 
     -- ticker tape
     ticker = BuildTicker(win)
@@ -785,6 +821,15 @@ local function RefreshVisible()
 end
 
 local function Later() FT.Debounce("uiRefresh", 0.6, RefreshVisible) end
+-- the font chosen was read a moment after the window was opened: the pages laid out anew in it
+FT.On("FT_FONT", function()
+    if not win then return end
+    LayoutPages()
+    FT.LayoutBrand()
+    FT.UpdateScanBox()
+    if FT.IsShown() then FT.UpdateTicker() end
+    RefreshVisible()
+end)
 FT.On("FT_SCAN_DONE", Later)
 FT.On("FT_PRICES_CHANGED", Later)
 FT.On("FT_RECIPES_CHANGED", Later)
@@ -955,6 +1000,7 @@ function FT.UpdateAHPill()
         pill.text:SetText(online and L["AH: online"] or L["AH: offline"])
         pill:SetWidth(math.ceil(pill.text:GetStringWidth()) + 30)
     end
+    PlaceCard() -- (the pages' names moved)
 end
 
 function FT.BuildAHPill(header)
@@ -1013,6 +1059,7 @@ end
 
 function FT.UpdateHouseChip()
     for _, c in ipairs(chips) do UpdateChip(c) end
+    PlaceCard()
 end
 
 -- a small pencil drawn with lines
@@ -1233,8 +1280,12 @@ FT.On("FT_MARKET_READY", function()
     end
 end)
 
--- status line ages ("5m ago") even when nothing else happens
-C_Timer.NewTicker(30, function() if FT.IsShown() then FT.UpdateStatus() end end)
+-- status line ages ("5m ago") even when nothing else happens; the New Year's card goes when its last day is over
+C_Timer.NewTicker(30, function()
+    if not FT.IsShown() then return end
+    FT.UpdateStatus()
+    PlaceCard()
+end)
 
 FT.On("DISPLAY_SIZE_CHANGED", function() if win and SizeMode() == "max" then PlaceWindow() end end)
 FT.On("UI_SCALE_CHANGED", function() if win and SizeMode() == "max" then PlaceWindow() end end)

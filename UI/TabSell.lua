@@ -1,6 +1,6 @@
 -- ForeverTrading: Selling page. On the left what you carry that the auction house takes, at market prices with
 -- a signal; in the middle one item to post: the market (the cheapest listing, the fair price, the vendor's, the
--- signal), the quantity, the price per unit (a copper under the cheapest to begin with), how long, and what it
+-- signal), the quantity, the price per unit (the others' cheapest to begin with), how long, and what it
 -- comes to - deposit, the auction house's cut, what you get - with warnings (under the vendor price, far under the fair one,
 -- above the cheapest, a price jump or a fast fall). Post asks once more with everything. Its order book on the
 -- right, live at the auction house.
@@ -24,7 +24,7 @@ local entries = {}
 -- the lists' orders by their columns (UI.Sorter): made with the page
 local bagsSort, ownSort
 -- a sell signal as a number to sort by: worth selling first, the strongest first
-local SIGNAL_RANK = { SELL = 4, HOLD = 3, FAIR = 2, NODATA = 1 }
+local SIGNAL_RANK = { SELL = 5, JUNK = 4, HOLD = 3, FAIR = 2, NODATA = 1 }
 local function SignalRank(signal, strength)
     return (SIGNAL_RANK[signal] or 0) * 10 + (strength or 0)
 end
@@ -69,7 +69,11 @@ local function Rows()
         e.value = price and price * e.count or nil
         e.hidden = FT.IsHidden(e.id)
         -- the same signal as the marks on the items in your bags (UI/Extras.lua); none for an item never sold
-        if key and not e.hidden then e.signal, e.strength = FT.An.HoldingSignal(key) else e.signal, e.strength = "NODATA", 0 end
+        if key and not e.hidden then
+            e.signal, e.strength, e.reason = FT.An.HoldingSignal(key)
+        else
+            e.signal, e.strength, e.reason = "NODATA", 0, nil
+        end
         if e.hidden then hidden = hidden + 1 elseif e.value then sum = sum + e.value end
         local name = FT.Name(e.id)
         if (not e.hidden or state.showHidden) and (not search or (name and FT.Fold(name):find(search, 1, true))) then
@@ -179,7 +183,7 @@ local function BuildList(p)
             local c = row.cells.name
             c.icon:SetItem(e.id)
             -- an item that doesn't stack: its version shows ("of the Bear")
-            c.text:SetText((e.gear and e.link or FT.ItemText(e.id)) .. (e.repost and FT.C("accent", " " .. L["post again"]) or "")
+            c.text:SetText((e.gear and FT.LinkText(e.link, PK(e) or e.id) or FT.ItemText(e.id)) .. (e.repost and FT.C("accent", " " .. L["post again"]) or "")
                 .. (e.carry and FT.C("accent", " " .. L["brought"]) or "") .. (e.hidden and FT.C("dim", " " .. L["never sold"]) or ""))
             row.cells.count:SetText(FT.Num(e.count))
             row.cells.price:SetText(e.price and FT.Money(e.price, "short") or FT.C("dim", "—"))
@@ -198,6 +202,8 @@ local function BuildList(p)
             if e.value then
                 GameTooltip:AddLine(string.format(L["You have %s: worth %s"], FT.Num(e.count), FT.Money(e.value)), 0.85, 0.87, 0.9)
             end
+            -- why a vendor: the signal alone would be a riddle
+            if e.signal == "JUNK" and e.reason then GameTooltip:AddLine(e.reason, 0.96, 0.27, 0.36, true) end
             GameTooltip:AddLine(e.hidden and L["Right click: back on sale."]
                 or L["Right click: never sell it (it leaves this list, the sell signals and the bag marks)."], 0.6, 0.62, 0.66, true)
             GameTooltip:Show()
@@ -345,15 +351,15 @@ local function BuildForm(p)
             T.UpdateSummary()
         end)
     end
-    -- the price in one click: a copper under the cheapest, the same as the cheapest, the fair price
+    -- the price in one click: a copper under the others' cheapest, the same as the cheapest, the fair price
     f.under = UI.Button(f, string.format(L["1%s under"], FT.COIN.copper), 10, 22, "default", function() T.SetPrice("under") end)
     f.under:FitText(20)
     f.under:SetPoint("TOPLEFT", 170, -252)
-    f.under:SetTip(L["A copper under the cheapest"], L["Yours becomes the cheapest listing: it sells first."])
+    f.under:SetTip(L["A copper under the others' cheapest"], L["Hardly ever needed: at the same price the auction house sells the lot posted later first. A copper less only brings the price down for everyone."])
     f.same = UI.Button(f, L["At the cheapest"], 10, 22, "default", function() T.SetPrice("same") end)
     f.same:FitText(20)
     f.same:SetPoint("LEFT", f.under, "RIGHT", 6, 0)
-    f.same:SetTip(L["At the cheapest"], L["The same price as the cheapest listing now."])
+    f.same:SetTip(L["At the cheapest"], L["The same price as the cheapest listing now, yours or somebody's: the lot posted later sells first."])
     f.fairBtn = UI.Button(f, L["Fair price"], 10, 22, "default", function() T.SetPrice("fair") end)
     f.fairBtn:FitText(20)
     f.fairBtn:SetPoint("LEFT", f.same, "RIGHT", 6, 0)
@@ -365,7 +371,10 @@ local function BuildForm(p)
     for i = 1, 3 do lengths[i] = { i, string.format(L["%dh"], FT.Sell.Hours(i)) } end
     f.dur = UI.Segmented(f, lengths, function(v)
         FT.S.sellDuration = v
-        T.UpdateSummary()
+        -- how dear a deposit is weighs in the signal "to a vendor": in the list, on the badge, on the marks in the bags
+        FT.Fire("FT_DURATION_CHANGED")
+        T.RefreshList()
+        T.ShowForm(true)
     end)
     f.dur:SetPoint("TOPLEFT", 170, -288)
     local sep2 = UI.HLine(f, "line")
@@ -385,7 +394,7 @@ local function BuildForm(p)
     f.warn:SetJustifyV("TOP")
 
     f.post = UI.Button(f, L["Post"], 10, 30, "primary", function() T.Post() end)
-    f.post.label:SetFont(UI.FONT, 13, "")
+    UI.SetFont(f.post.label, 13)
     f.post:FitText(40)
     f.post:SetPoint("BOTTOMRIGHT", -16, 16)
     f.hint = UI.Text(f, 10, "dim")
@@ -433,16 +442,24 @@ function T.MaxQty(e)
     return e.count
 end
 
--- a copper under the cheapest listing, or the fair price (gear: of its version; a version not seen: none)
+-- The price of a posting (gear: of its version; a version not seen: none). To begin with (how: nil) the others' cheapest,
+-- the same price: at one price the auction house sells the lot posted later first - going under it brings nothing, and
+-- under your own lots least of all. When the cheapest is yours: the fair price as far as it is between yours and the
+-- others' (their only lot may be at a wild price), when only yours are listed: as yours. A button: a copper under the
+-- others' cheapest ("under"), as the cheapest, whoever's it is ("same"), the fair price ("fair"). None listed: the fair
+-- price, else the last one known.
 local function Suggestion(e, how)
     local key = PK(e)
     if not key then return nil end
-    local p, _, _, _, gone = FT.Price(key)
-    local s = FT.An.Stats(key)
-    if how == "fair" then return FT.Sell.Price(s.fair or p) end
-    if how == "same" and p and not gone then return FT.Sell.Price(p) end
-    if p and not gone then return FT.Sell.Price(p - 1) end
-    return FT.Sell.Price(s.fair or p)
+    local fair = FT.An.Stats(key).fair
+    local m = how ~= "fair" and FT.Owned.Market(key) or nil
+    if not m then return FT.Sell.Price(fair or (FT.Price(key))) end
+    if how == "same" then return FT.Sell.Price(m.mine or m.low) end
+    if how == "under" then return FT.Sell.Price(m.low and m.low - 1 or m.mine) end
+    if m.mine and m.low and m.mine < m.low then
+        return FT.Sell.Price(math.max(m.mine, math.min(m.low, fair or m.mine)))
+    end
+    return FT.Sell.Price(m.low or m.mine)
 end
 
 -- what to watch out for at this price; severe: a reason to slow the click down
@@ -454,19 +471,38 @@ local function Warnings(e, unit)
         warns[#warns + 1] = FT.C("accent", L["This version hasn't been seen on the auction house yet: no price of it (another version's is another price)."])
         return warns, severe
     end
-    local p, t, _, _, gone = FT.Price(key)
+    local _, t, _, _, gone = FT.Price(key)
     local s = FT.An.Stats(key)
     local vendor = FT.VendorSell(e.id)
-    if vendor and vendor > 0 and unit * (1 - FT.Cut()) < vendor then
+    local net = unit * (1 - FT.Cut())
+    if vendor and vendor > 0 and net < vendor then
         warns[#warns + 1] = FT.C("down", string.format(L["Less than a vendor pays (%s each, no cut, no waiting)."], FT.Money(vendor, "short")))
+        severe = true
+    elseif vendor and vendor > 0 and net - vendor <= vendor * FT.DepositShare(nil, 1) then
+        warns[#warns + 1] = FT.C("accent", string.format(L["Hardly more than a vendor pays (%s each, no cut, no waiting)."], FT.Money(vendor, "short")))
+    end
+    -- it keeps coming back: what that cost, what a sale would bring over the vendor, and the next deposit
+    local v = FT.An.ToVendor(key, s)
+    if v and v.why == "back" then
+        warns[#warns + 1] = FT.C("down", string.format(L["It came back unsold, times in a row: %d (up for %s h in all, deposits lost: %s). A sale would bring %s each over a vendor's price, one more deposit is %s: better to a vendor with it."],
+            v.back.n, FT.Num(math.floor(v.back.hours + 0.5)), (v.back.sure and "" or "~") .. FT.Money(v.back.lost, "short"),
+            FT.Money(math.floor(math.max(0, v.gain) + 0.5), "short"), FT.Money(math.floor(v.deposit + 0.5), "short")))
         severe = true
     end
     if s.fair and unit < s.fair * 0.8 then
-        warns[#warns + 1] = FT.C("down", string.format(L["%s under the fair price (%s)."], FT.Pct(1 - unit / s.fair, true), FT.Money(s.fair, "short")))
+        warns[#warns + 1] = FT.C("down", string.format(L["%s under the fair price (%s)."], (FT.Pct(1 - unit / s.fair, true):gsub("^%+", "")),
+            FT.Money(s.fair, "short")))
         severe = true
     end
-    if p and not gone and unit > p then
-        warns[#warns + 1] = FT.C("accent", string.format(L["Dearer than the cheapest listing (%s): yours sells after it."], FT.Money(p, "short")))
+    -- your own lots: under them while nobody else is; over them, up to the others' (what comes first is yours too)
+    local m = not gone and FT.Owned.Market(key) or nil
+    if m and m.mine and unit < m.mine then
+        warns[#warns + 1] = FT.C("down", string.format(L["Under your own lot (%s), and nobody else is under it. At the same price this one sells first anyway."], FT.Money(m.mine, "short")))
+    elseif m and m.mine and unit > m.mine and not (m.low and unit > m.low) then
+        warns[#warns + 1] = FT.C("muted", string.format(L["The cheapest lot is your own (%s): it sells first, then this one."], FT.Money(m.mine, "short")))
+    end
+    if m and m.low and unit > m.low then
+        warns[#warns + 1] = FT.C("accent", string.format(L["Dearer than the cheapest listing (%s): yours sells after it."], FT.Money(m.low, "short")))
     end
     if s.spike then
         warns[#warns + 1] = FT.C("accent", string.format(L["A price jump right now (buyout?): the fair price is ~%s - it may not last."], FT.Money(s.fair, "short")))
@@ -497,7 +533,7 @@ function T.SetPrice(how)
     local e = Current()
     if not e then return end
     if how then state.auto = false end
-    local price = Suggestion(e, how or "under")
+    local price = Suggestion(e, how)
     form.price:SetValue(price)
     T.UpdateSummary()
 end
@@ -524,7 +560,13 @@ local function Facts(e)
     if p and not gone then
         f.best.value:SetText(FT.Money(p, "short"))
         local parts = {}
-        if listed then parts[#parts + 1] = FT.Num(listed) .. " " .. L["pcs"] end
+        -- the cheapest is yours: said in place of how many are listed (there is room for one)
+        local m = FT.Owned.Market(key)
+        if m and m.mine and m.mine <= math.ceil(p) then
+            parts[#parts + 1] = FT.C("accent", m.low == m.mine and L["yours too"] or L["your lot"])
+        elseif listed then
+            parts[#parts + 1] = FT.Num(listed) .. " " .. L["pcs"]
+        end
         if t then parts[#parts + 1] = FT.Ago(t) end
         f.best.sub:SetText(table.concat(parts, "  ||  "))
     else
@@ -536,7 +578,7 @@ local function Facts(e)
     local vendor = FT.VendorSell(e.id)
     f.vendor.value:SetText(vendor and vendor > 0 and FT.Money(vendor, "short") or FT.C("dim", "—"))
     f.vendor.sub:SetText(vendor and vendor > 0 and L["no cut, no waiting"] or "")
-    local sig, strength, reason = FT.An.SellSignal(s)
+    local sig, strength, reason = FT.An.SellSignal(s, key)
     f.badge:Set(sig, nil, strength)
     f.reason:SetText(reason or "")
 end
@@ -558,7 +600,7 @@ function T.ShowForm(keep)
     f.hide:SetLabel(FT.IsHidden(e.id) and L["Back on sale"] or L["Never sell"])
     f.hide:FitText(22)
     f.icon:SetItem(e.id)
-    f.name:SetText(e.gear and e.link or FT.ItemText(e.id, 40))
+    f.name:SetText(e.gear and FT.LinkText(e.link, PK(e) or e.id, 40) or FT.ItemText(e.id, 40))
     local kind = FT.Sell.Kind(FT.Sell.Location(e.bag, e.slot))
     local parts = { string.format(L["in your bags: %s"], FT.Num(e.count)) }
     if e.gear and e.count > 1 and T.OneByOne(e) then
@@ -679,7 +721,7 @@ function T.Post()
     end
     local warnings, severe = Warnings(e, unit)
     FT.Sell.Post({
-        kind = kind, itemID = e.id, loc = loc, guid = guid, qty = qty, unit = unit, duration = dur, link = link,
+        kind = kind, itemID = e.id, key = PK(e), loc = loc, guid = guid, qty = qty, unit = unit, duration = dur, link = link,
         deposit = FT.Sell.Deposit(kind, e.id, loc, dur, qty), warnings = warnings, severe = severe,
         multi = kind ~= "commodity" and qty > 1,
     })
@@ -687,6 +729,13 @@ end
 
 -- a posting started, done or cancelled: the Post button follows
 FT.On("FT_SELL_STATE", function() if form and form:IsVisible() then T.UpdateSummary() end end)
+-- a letter of the auction house read (a lot came back unsold, or sold): the signals follow
+FT.On("FT_JOURNAL_CHANGED", function()
+    if page and page:IsVisible() and state.view ~= "owned" then
+        T.RefreshList()
+        T.ShowForm(true)
+    end
+end)
 -- the carry list changed: what you brought shows
 FT.On("FT_CARRY_CHANGED", function()
     if page and page:IsVisible() and state.view ~= "owned" then
@@ -830,9 +879,31 @@ function T.OnLive(_, id)
     end
 end
 
+-- names and colours of items have come. One in your bags was still being loaded: its version, its price, its row are told
+-- now - the row chosen stays the one of that bag slot
 function T.OnItems()
-    if list then list:Refresh() end
     if olist then olist:Refresh() end
+    if state.view == "owned" then
+        if oform and oform:IsVisible() then T.ShowOwned() end
+        return
+    end
+    local loading, was = false, Current()
+    for _, e in ipairs(entries) do loading = loading or e.loading end
+    if not loading then
+        if list then list:Refresh() end
+        return
+    end
+    T.RefreshList()
+    if was and not Current() then
+        state.key = nil
+        for _, e in ipairs(entries) do
+            for _, s in ipairs(e.slots) do
+                if s[1] == was.bag and s[2] == was.slot and e.id == was.id then state.key = KeyOf(e) end
+            end
+        end
+        if list then list:Refresh() end
+    end
+    T.ShowForm(true)
 end
 
 ---------------------------------------------------------------------------
@@ -945,7 +1016,7 @@ function T.BuildOwnedList(panel)
         update = function(row, a)
             local c = row.cells.name
             c.icon:SetItem(a.itemID)
-            c.text:SetText((a.link or FT.ItemText(a.itemID)) .. (a.qty > 1 and FT.C("dim", " x" .. FT.Num(a.qty)) or ""))
+            c.text:SetText(FT.LinkText(a.link, FT.Owned.Key(a)) .. (a.qty > 1 and FT.C("dim", " x" .. FT.Num(a.qty)) or ""))
             row.cells.price:SetText(a.unit and FT.Money(a.unit, "short") or FT.C("dim", "—"))
             if a.sold then
                 row.cells.low:SetText("")
@@ -1085,18 +1156,18 @@ function T.BuildOwnedForm(p)
         local a = T.CurrentOwned()
         if a then FT.Owned.Cancel(a) end
     end)
-    f.cancel.label:SetFont(UI.FONT, 13, "")
+    UI.SetFont(f.cancel.label, 13)
     f.cancel:FitText(36)
     f.cancel:SetPoint("BOTTOMRIGHT", -16, 16)
-    -- undercut: take it off to post it again under the lowest (back from the mail, the Sell page has it first)
+    -- undercut: take it off to post it again at the lowest (back from the mail, the Sell page has it first)
     f.repost = UI.Button(f, L["Take off to post cheaper"], 10, 30, "primary", function()
         local a = T.CurrentOwned()
         if a then FT.Owned.CancelToRepost(a) end
     end)
-    f.repost.label:SetFont(UI.FONT, 13, "")
+    UI.SetFont(f.repost.label, 13)
     f.repost:FitText(36)
     f.repost:SetPoint("BOTTOMRIGHT", f.cancel, "TOPRIGHT", 0, 8)
-    f.repost:SetTip(L["Take off to post cheaper"], L["The auction is taken off (the deposit is lost) and the item comes back by mail; back in your bags, the Sell page has it first, at a copper under the lowest. Posting again needs your click there."])
+    f.repost:SetTip(L["Take off to post cheaper"], L["The auction is taken off (the deposit is lost) and the item comes back by mail; back in your bags, the Sell page has it first, at the lowest price then. Posting again needs your click there."])
     f.hint = UI.Text(f, 10, "dim")
     f.hint:SetPoint("BOTTOMLEFT", 16, 24)
     f.hint:SetPoint("RIGHT", f.cancel, "LEFT", -12, 0)
@@ -1129,7 +1200,7 @@ function T.ShowOwned()
     end
     local _, readAt, live = FT.Owned.List()
     f.icon:SetItem(a.itemID)
-    f.name:SetText((a.link or FT.ItemText(a.itemID, 40)) .. (a.qty > 1 and FT.C("dim", " x" .. FT.Num(a.qty)) or ""))
+    f.name:SetText(FT.LinkText(a.link, FT.Owned.Key(a), 40) .. (a.qty > 1 and FT.C("dim", " x" .. FT.Num(a.qty)) or ""))
     local parts = { a.sold and FT.C("up", L["sold: the gold comes by mail"]) or (L["left"] .. ": " .. TimeLeft(a, readAt)) }
     if not live and readAt then parts[#parts + 1] = string.format(L["as of %s"], FT.Ago(readAt)) end
     f.sub:SetText(table.concat(parts, FT.C("dim", "  ||  ")))
@@ -1165,7 +1236,14 @@ function T.ShowOwned()
         f.repost:SetUsable(FT.Owned.Possible() and not FT.Owned.Blocked())
     elseif p and not gone then
         f.verdict:SetText(FT.C("up", L["Yours is the cheapest."]))
-        f.advice:SetText(t and time() - t > 1800 and string.format(L["As of %s: Check the prices for now."], FT.Ago(t)) or "")
+        -- others at the very same price: which of them came later isn't told
+        local c = FT.Owned.Competition(a)
+        local bits = {}
+        if c and (c.same or 0) > 0 then
+            bits[1] = string.format(L["Others have %s at the same price: those posted after yours sell before it."], FT.Num(c.same))
+        end
+        if t and time() - t > 1800 then bits[#bits + 1] = string.format(L["As of %s: Check the prices for now."], FT.Ago(t)) end
+        f.advice:SetText(table.concat(bits, "\n"))
     else
         f.verdict:SetText(FT.C("dim", L["No market price known."]))
         f.advice:SetText(L["Check the prices: one search for each of your items."])

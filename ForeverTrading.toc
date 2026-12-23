@@ -17,6 +17,7 @@ Core.lua
 Variants.lua
 Version.lua
 House.lua
+Season.lua
 Data\Vendor.lua
 Sources\Scanner.lua
 Sources\Auctionator.lua
@@ -37,6 +38,7 @@ Sources\Buy.lua
 Sources\Sell.lua
 Sources\Owned.lua
 UI\Theme.lua
+UI\Festive.lua
 UI\Widgets.lua
 UI\Calc.lua
 UI\Chart.lua
@@ -52,4 +54,5 @@ UI\TabSell.lua
 UI\TabSettings.lua
 UI\Extras.lua
 UI\News.lua
+UI\Card.lua
 UI\Tour.lua

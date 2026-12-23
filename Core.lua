@@ -4,7 +4,8 @@ local L = FT.L
 
 -- The version being released: a copy straight from the repository (not packaged) has no version in its TOC yet
 -- (the packager puts the tag there) and shows this one. Set it with every release.
-local RELEASE = "v1.1.7.1"
+-- (1.1.2027 is for the New Year 2027. After it comes 1.2.0: 1.1.8 would be an older version than this one)
+local RELEASE = "v1.1.2027"
 local GetMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 FT.VERSION = (GetMeta and GetMeta(ADDON, "Version")) or RELEASE
 if FT.VERSION == "" or FT.VERSION:find("@", 1, true) then FT.VERSION = RELEASE end
@@ -119,7 +120,7 @@ end
 ---------------------------------------------------------------------------
 FT.DEFAULTS = {
     lang = "auto",          -- auto / ru / en
-    theme = "dark",         -- dark / light / classic (after a reload)
+    theme = "auto",         -- by season (UI.SeasonTheme) / dark / light / classic / a holiday's: newyear...
     useAuctionator = true,  -- its scans and searches go into our history; days we don't have come from it
     useMastercraft = false, -- recipes and holdings of alts ForeverTrading hasn't seen yet (Settings: off by default)
     useTSM = false,         -- TradeSkillMaster's downloads into our history, its values for what we lack (Settings: off)
@@ -159,6 +160,8 @@ FT.DEFAULTS = {
     keepDays = 45,
     maxSnaps = 240,
     scale = 1.0,
+    font = "auto",          -- arial / game / sofia (after a reload); auto: UI.FontOf
+    textUp = 0,             -- texts bigger by so many units (after a reload)
     ticker = true,
     ahButton = true,
     replaceAH = false,      -- talking to an auctioneer opens ForeverTrading in place of the game's window
@@ -272,7 +275,10 @@ local function InitDB()
     if (db.version or 1) < 6 then db.settings.shareHistory = false end
     -- TradeSkillMaster only when you switch it on (a test build had it on)
     if (db.version or 1) < 7 then db.settings.useTSM = false end
-    db.version = 7
+    -- 1.1.2027: the style goes by season (the holiday's, else dark). Dark was the default, saved as if chosen: those
+    -- follow; light and classic were chosen and stay
+    if (db.version or 1) < 8 and db.settings.theme == "dark" then db.settings.theme = "auto" end
+    db.version = 8
     FT.db = db
     FT.S = db.settings
 end
@@ -753,6 +759,36 @@ function FT.ItemText(itemID, maxLen)
     return "|c" .. FT.QualityHex(quality) .. name .. "|r"
 end
 
+-- A link of the game's as it is shown (chat, a list, a question). For an item it hasn't loaded yet - most often one that
+-- isn't in your bags, as those on the auction house - the game gives a link without a name: "[]". The name and the colour
+-- go in from what is known. key: the item, or its version; no link (or no name known): its name as a text, maxLen long
+function FT.LinkText(link, key, maxLen)
+    local item = type(link) == "string" and link:match("|H(item:[^|]*)|h%[%s*%]|h")
+    if type(link) == "string" and not item then return link end
+    local name, quality = FT.Item(key)
+    if not (item and name) then return FT.ItemText(key, maxLen) end
+    return "|c" .. FT.QualityHex(quality) .. "|H" .. item .. "|h[" .. name .. "]|h|r"
+end
+
+-- fn once the names of these items are known: now, or when the game has loaded them - in 5 seconds at the latest (a line
+-- in chat isn't written again)
+function FT.WhenNamed(keys, fn)
+    local tries = 0
+    local function Look()
+        local known = true
+        for _, key in ipairs(keys) do
+            if not FT.Name(key) then
+                FT.RequestItem(key)
+                known = false
+            end
+        end
+        tries = tries + 1
+        if known or tries > 10 then return fn() end
+        C_Timer.After(0.5, Look)
+    end
+    Look()
+end
+
 function FT.ItemIDFromLink(link)
     if type(link) == "number" then return link end
     return link and tonumber(link:match("item:(%d+)"))
@@ -975,6 +1011,8 @@ SlashCmdList.FOREVERTRADING = function(msg)
         FT.PerfReport()
     elseif cmd == "news" then
         FT.News.Show(rest ~= "" and rest or nil)
+    elseif cmd == "newyear" and FT.Card and FT.Card.Holidays() then
+        FT.Card.Show()
     elseif cmd == "tour" then
         FT.Tour.Start()
     else

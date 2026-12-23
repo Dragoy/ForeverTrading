@@ -32,7 +32,7 @@ local function Label(s, text, tip)
         local hit = CreateFrame("Frame", nil, s)
         hit:SetAllPoints(l)
         hit:EnableMouse(true)
-        hit:SetScript("OnEnter", function(self) UI.TipText(self, text, tip) end)
+        hit:SetScript("OnEnter", function(self) UI.TipText(self, text, type(tip) == "function" and tip() or tip) end)
         hit:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end
     return l
@@ -55,15 +55,16 @@ local function Check(s, key, text, tip, after)
     return c
 end
 
-local function Choice(s, key, text, options, tip, after)
+-- shown: which option stands for the setting (when it isn't its value)
+local function Choice(s, key, text, options, tip, after, width, shown)
     Label(s, text, tip)
-    local dd = UI.Dropdown(s, 170, options, function(v)
+    local dd = UI.Dropdown(s, width or 170, options, function(v)
         FT.S[key] = v
         if after then after(v) end
         Changed()
     end)
     dd:SetPoint("TOPRIGHT", -14, s.y)
-    controls[#controls + 1] = function() dd:SetValue(FT.S[key]) end
+    controls[#controls + 1] = function() dd:SetValue(shown and shown() or FT.S[key]) end
     Next(s)
     return dd
 end
@@ -128,7 +129,37 @@ function FT.Credits()
     }
 end
 
--- "reload now?" after a change that only shows after a reload (language, style, ticker tape)
+-- Style: what each is, the holiday now and the next one
+local function StyleTip()
+    local out = { L["Dark: an exchange terminal at night. Light: the same by day. Classic: the game's own look."],
+        L["By season: it changes by itself - on the days of a holiday in the game's calendar the holiday's own style (dark, in its colours, with a garland over each window), dark on the others. Any holiday's style can be chosen for good."] }
+    local S = FT.Season
+    if S and UI.HolidayName then
+        local now, last = S.Now()
+        out[#out + 1] = { L["Now"], now and string.format(L["%s, up to %s"], UI.HolidayName(now), S.Date(last))
+            or L["no holiday"] }
+        local nxt, first = S.Next()
+        if nxt then
+            out[#out + 1] = { L["Coming up"], string.format(L["%s, from %s"], UI.HolidayName(nxt), S.Date(first)) }
+        end
+    end
+    out[#out + 1] = L["Takes effect after a reload."]
+    return out
+end
+
+-- Font: the names, what each is, and when the one chosen isn't the one on the screen, which is
+local FONT_NAMES = { arial = "Narrow Arial", game = "The game's font", sofia = "Sofia Sans" }
+local function FontTip()
+    local out = { L["Narrow Arial: the game's own, clear in small letters. The game's font: Friz Quadrata, as in the game's windows. Sofia Sans: narrower, some of its Russian letters have other shapes."] }
+    local want = UI.FontOf(FT.S.font)
+    if want ~= UI.fontKey then
+        out[#out + 1] = { L["Now"], L[FONT_NAMES[UI.fontKey]] }
+    end
+    out[#out + 1] = L["Takes effect after a reload."]
+    return out
+end
+
+-- "reload now?" after a change that only shows after a reload (language, style, font, ticker tape)
 function FT.AskReload(text)
     UI.Confirm({
         title = L["Reload UI"],
@@ -148,23 +179,48 @@ function T.Build(p)
     local right = CreateFrame("Frame", nil, content)
 
     -- general
-    local g = Section(left, L["General"], 11)
+    local g = Section(left, L["General"], 13)
+    local WIDE = 210 -- room for "By season:" and a holiday's name; the three under one another alike
     Choice(g, "lang", L["Language"], { { "auto", L["Game language"] }, { "ru", "Русский" }, { "en", "English" } },
         L["Takes effect after /reload."], function()
             FT.AskReload(L["The new language shows after the interface reloads. Reload now?"])
-        end)
-    Choice(g, "theme", L["Style"], { { "dark", L["Dark"] }, { "light", L["Light"] }, { "classic", L["Classic"] } },
-        L["Dark: an exchange terminal at night. Light: the same by day. Classic: the game's own look. Takes effect after a reload."],
-        function() FT.AskReload(L["The new style shows after the interface reloads. Reload now?"]) end)
+        end, WIDE)
+    local season = UI.HolidayName and UI.HolidayName(UI.SeasonTheme()) or L["Dark"]
+    local styles = { { "auto", string.format(L["By season: %s"], season) }, { "dark", L["Dark"] }, { "light", L["Light"] },
+        { "classic", L["Classic"] } }
+    for _, h in ipairs(UI.HolidayStyles and UI.HolidayStyles() or {}) do styles[#styles + 1] = h end
+    Choice(g, "theme", L["Style"], styles, StyleTip,
+        function(v)
+            -- the same look as now (by season, and the day's own style): nothing to reload for
+            if UI.ThemeOf(v) == UI.theme then return end
+            FT.AskReload(L["The new style shows after the interface reloads. Reload now?"])
+        end, WIDE)
+    -- each drawn as it will look
+    local fonts, sizes = {}, {}
+    for i, key in ipairs(UI.FONTS) do
+        fonts[i] = { key, L[FONT_NAMES[key]], look = function(fs) UI.TryFont(fs, key, 12) end }
+        UI.AskFont(key) -- asked for now: read by the time the list is opened
+    end
+    for i, name in ipairs({ "Normal", "Larger", "Largest" }) do
+        sizes[i] = { i - 1, L[name], look = function(fs) UI.TryFont(fs, UI.fontKey, 12, i - 1) end }
+    end
+    local textUp = FT.S.textUp -- on the screen now
+    Choice(g, "font", L["Font"], fonts, FontTip, function(v)
+        if v ~= UI.fontKey then FT.AskReload(L["The new font shows after the interface reloads. Reload now?"]) end
+    end, WIDE, function() return UI.FontOf(FT.S.font) end)
+    Choice(g, "textUp", L["Text size"], sizes, L["The letters alone; the window and everything in it: Window scale. Takes effect after a reload."],
+        function(v)
+            if v ~= textUp then FT.AskReload(L["The new text size shows after the interface reloads. Reload now?"]) end
+        end, WIDE)
     Choice(g, "scale", L["Window scale"], { { 0.8, "80%" }, { 0.9, "90%" }, { 1.0, "100%" }, { 1.1, "110%" }, { 1.2, "120%" } },
         nil, function(v)
             local w = FT.Window()
             if w then
-                w:SetScale(v)
+                UI.Scale(w, v)
                 FT.ResetWindow()
             end
             FT.Detail.Rescale(v)
-        end)
+        end, WIDE)
     Check(g, "ticker", L["Ticker tape under the header"], L["Your watchlist and the day's biggest movers, scrolling. Takes effect after /reload."],
         function() FT.AskReload() end)
     Check(g, "minimap", L["Minimap button"], nil, function() if FT.UpdateMinimap then FT.UpdateMinimap() end end)
@@ -173,7 +229,7 @@ function T.Build(p)
         L["Talking to an auctioneer opens ForeverTrading; the game's window stays open behind it, unseen. The \"AH: online\" pill in the header brings it back for buying and selling (and Auctionator). Walking away: the terminal goes offline with the last known prices."])
     Check(g, "tooltip", L["Lines in item tooltips"], L["Price change, RSI, the signal and the craft profit of the item."])
     Check(g, "bagSignals", L["Signals on items in bags and bank"],
-        L["A small round badge in the corner of each item in your bags and bank that can go to the auction house: the Selling page's signal. A gold coin on green - sell (the price is high now), a pause sign on amber - hold (the price is low: better wait), a silver coin on grey - fair (near its average). No badge on bound items, nor while an item's price history is too short."])
+        L["A small round badge in the corner of each item in your bags and bank that can go to the auction house: the Selling page's signal. A gold coin on green - sell (the price is high now), a pause sign on amber - hold (the price is low: better wait), a silver coin on grey - fair (near its average), a copper coin on red - to a vendor (the auction house brings no more, or it keeps coming back unsold). No badge on bound items, nor while an item's price history is too short."])
     Check(g, "crateColors", L["Waylaid crates: each set's colour and cost"],
         L["In a waylaid crate's tooltip each set is coloured by what it costs - green the cheapest, orange up to a quarter dearer, red the rest, grey not known - with its cost after it: the cheapest way to get it (the auction house, a vendor or your craft)."])
     Check(g, "versionCheck", L["Tell me about new versions"],
@@ -319,26 +375,41 @@ function T.Build(p)
     rl:SetText(L["Language and ticker changes need a reload."])
     Next(dt)
 
-    -- about
-    local ab = Section(right, L["About"], 6)
+    -- about: as tall as its text and its buttons are
+    local ab = Section(right, L["About"], 1)
     T.about = UI.Text(ab, 11, "muted")
     T.about:SetPoint("TOPLEFT", 14, -40)
-    T.about:SetPoint("RIGHT", ab, "RIGHT", -14, 0)
     if T.about.SetWordWrap then T.about:SetWordWrap(true) end
     T.about:SetJustifyV("TOP")
-    T.about:SetHeight(4 * ROW)
-    local support = UI.Button(ab, L["Support on Boosty"], 10, 24, "primary", function() FT.ShowSupport() end)
-    support:FitText(28)
-    support:SetPoint("BOTTOMLEFT", 14, 12)
-    local gh = UI.Button(ab, "GitHub", 10, 24, "default", function() FT.ShowGitHub() end)
-    gh:FitText(28)
-    gh:SetPoint("LEFT", support, "RIGHT", 8, 0)
-    local news = UI.Button(ab, L["What's new"], 10, 24, "default", function() FT.News.Show() end)
-    news:FitText(28)
-    news:SetPoint("BOTTOMLEFT", support, "TOPLEFT", 0, 8)
-    local tour = UI.Button(ab, L["Take the tour again"], 10, 24, "default", function() FT.Tour.Start() end)
-    tour:FitText(28)
-    tour:SetPoint("LEFT", news, "RIGHT", 8, 0)
+    ab.buttons = {
+        UI.Button(ab, L["What's new"], 10, 24, "default", function() FT.News.Show() end),
+        UI.Button(ab, L["Take the tour again"], 10, 24, "default", function() FT.Tour.Start() end),
+        UI.Button(ab, L["Support on Boosty"], 10, 24, "primary", function() FT.ShowSupport() end),
+        UI.Button(ab, "GitHub", 10, 24, "default", function() FT.ShowGitHub() end),
+    }
+    -- the buttons right under the text, in one row - with less room round their texts where the column is narrow or the
+    -- letters big; two and two where not even that fits
+    function ab:Fit(width)
+        T.about:SetWidth(math.max(40, width - 28))
+        local function Row(pad)
+            local x = 14
+            for _, b in ipairs(self.buttons) do
+                b:FitText(pad)
+                x = x + b:GetWidth() + 8
+            end
+            return x - 8 <= width - 14
+        end
+        local one = Row(28) or Row(20) or Row(14)
+        if not one then Row(28) end
+        local x, y = 14, -40 - math.ceil(T.about:GetStringHeight()) - 12
+        for i, b in ipairs(self.buttons) do
+            if i == 3 and not one then x, y = 14, y - 24 - 8 end
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", x, y)
+            x = x + b:GetWidth() + 8
+        end
+        self:SetHeight(-y + 24 + 12)
+    end
 
     -- thanks: those whose ideas and reports made ForeverTrading better, and special thanks - the names separated by
     -- commas, where each is from in brackets
@@ -399,6 +470,7 @@ function T.Build(p)
         right:SetPoint("TOPLEFT", content, "TOPLEFT", cw + 10, 0)
         right:SetWidth(cw)
         local h1 = Stack(left, { g, sc, so, pr, al })
+        ab:Fit(cw)
         th:Fit(cw)
         local h2 = Stack(right, { sg, ex, dt, ab, th })
         left:SetHeight(h1)
@@ -418,6 +490,7 @@ function T.Build(p)
     p:HookScript("OnShow", Settled)
     -- the window's size mode changed (compact, standard, full screen)
     T.OnLayout = Settled
+    T.Place = Layout
     Layout()
 end
 
@@ -445,7 +518,11 @@ function T.Refresh()
         L["Prices come from ForeverTrading's own scans (and Auctionator's and Mastercraft's when they are on); recipes from your profession windows and Mastercraft."],
         "/ft  ||  /ft scan  ||  /ft scan mine  ||  /ft stop  ||  /ft reset",
     }
-    T.about:SetText(table.concat(lines, "\n"))
+    lines = table.concat(lines, "\n")
+    if T.about:GetText() ~= lines then
+        T.about:SetText(lines)
+        T.Place() -- the block is as tall as this text
+    end
 end
 
 T.OnShow = T.Refresh

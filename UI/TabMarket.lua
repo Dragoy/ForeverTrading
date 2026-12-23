@@ -380,12 +380,14 @@ local function BuildList(parent)
     for i, c in ipairs(row1) do
         local x, w = Cell(i, 1)
         c:SetSize(w, RH)
+        UI.Fit(c.label, w - 8)
         c:ClearAllPoints()
         c:SetPoint("TOPLEFT", x, Y1)
     end
     for i, c in ipairs(row2) do
         local x, w = Cell(i, 1)
         c:SetSize(w, RH)
+        UI.Fit(c.label, w - 8)
         c:ClearAllPoints()
         c:SetPoint("TOPLEFT", x, Y2)
     end
@@ -708,7 +710,7 @@ local function BuildItemView(parent)
     v.sub = UI.Text(v, 11, "dim")
     v.sub:SetPoint("TOPLEFT", v.name, "BOTTOMLEFT", 0, -5)
     v.back = UI.Button(v, "×", 24, 24, "ghost", function() T.ClearSelection() end)
-    v.back.label:SetFont(UI.FONT, 16, "")
+    UI.SetFont(v.back.label, 16)
     v.back:SetPoint("TOPRIGHT", 0, -2)
     v.back:SetTip(L["Back to the market overview"])
     v.change = UI.Text(v, 14, "text", "RIGHT")
@@ -742,6 +744,8 @@ local function BuildItemView(parent)
             p:ClearAllPoints()
             p:SetPoint("LEFT", 10 + (i - 1) * cw, 0)
             p:SetWidth(cw - 6)
+            UI.Fit(p.label, cw - 6)
+            UI.Fit(p.value, cw - 6)
         end
     end)
 
@@ -809,6 +813,7 @@ local function BuildItemView(parent)
         l:SetText(label)
         local r = UI.Text(v.ind, 12, "text", "RIGHT")
         r:SetPoint("TOPRIGHT", -10, y)
+        r.label = l
         return r
     end
     v.rsi = IndLine(-28, "RSI (14)")
@@ -845,6 +850,7 @@ local function BuildItemView(parent)
         l:SetText(label)
         local b = UI.Badge(v.sig, 84, 17)
         b:SetPoint("TOPRIGHT", -10, y + 2)
+        b.label = l
         local r = UI.Text(v.sig, 11, "dim")
         r:SetPoint("TOPLEFT", 10, y - 17)
         r:SetPoint("RIGHT", v.sig, "RIGHT", -10, 0)
@@ -856,7 +862,7 @@ local function BuildItemView(parent)
         local rs = FT.Craft.ByOutput(state.selected)
         if rs and rs[1] then FT.OpenRecipe(rs[1].key) end
     end)
-    v.craft.label:SetFont(UI.FONT, 11, "")
+    UI.SetFont(v.craft.label, 11)
     v.craft:FitText(16)
     v.craft:SetPoint("TOPRIGHT", -6, -4)
 
@@ -926,6 +932,7 @@ function T.UpdateAlert()
     if w and w.below then parts[#parts + 1] = L["below"] .. " " .. FT.Money(w.below) end
     if w and w.above then parts[#parts + 1] = L["above"] .. " " .. FT.Money(w.above) end
     v.alertText:SetText(#parts > 0 and (L["Alert when"] .. ": " .. table.concat(parts, ", ")) or FT.C("dim", L["No alert set"]))
+    UI.Fit(v.alertText, v.alertText:GetWidth(), 9, true)
 end
 
 -- draw the charts of the chosen item (price; profit in money, zero in the middle); keepView: same zoom
@@ -975,6 +982,8 @@ function T.ShowItem(id, keepView)
         else
             p.value:SetText(val and FT.Money(val, "short") or "—")
         end
+        UI.Fit(p.label, p:GetWidth())
+        UI.Fit(p.value, p:GetWidth())
     end
 
     v.tf:SetValue(FT.S.chartTF)
@@ -1007,14 +1016,20 @@ function T.ShowItem(id, keepView)
         .. (s.sales and (FT.C("dim", "  ||  ") .. FT.C(s.slow and "down" or "text", FT.Sales.PerDayText(s.sales))) or "")
         .. (tsmSold and (FT.C("dim", "  ||  ") .. FT.C("text", string.format(L["TSM ~%s/day"],
             tsmSold < 10 and string.format("%.1f", tsmSold) or FT.Num(math.floor(tsmSold + 0.5))))) or ""))
+    for _, r in ipairs({ v.rsi, v.dev, v.vol, v.liq }) do
+        local room = math.max(20, v.ind:GetWidth() - 26 - r:GetStringWidth())
+        UI.Fit(r.label, room)
+        r.label:SetWidth(room)
+    end
 
     -- signals
-    local sell, sellStrength, sellReason = FT.An.SellSignal(s)
+    local sell, sellStrength, sellReason = FT.An.SellSignal(s, id)
     v.sellBadge:Set(sell, nil, sellStrength)
     v.sellText:SetText(sellReason or "")
     local buy, buyStrength, buyReason = FT.An.BuySignal(s)
     v.buyBadge:Set(buy, nil, buyStrength)
     v.buyText:SetText(buyReason or "")
+    for _, b in ipairs({ v.sellBadge, v.buyBadge }) do UI.Fit(b.label, v.sig:GetWidth() - 84 - 26) end
 
     -- alert: the boxes are filled when another item is opened (and after Save), never while you type in them
     if v.alertFor ~= id and not (v.below:HasFocus() or v.above:HasFocus()) then
@@ -1232,7 +1247,7 @@ function T.ToggleFilters(button)
         p:Hide()
         return
     end
-    p:SetScale(button:GetEffectiveScale() / UIParent:GetEffectiveScale())
+    UI.Scale(p, button:GetEffectiveScale() / UIParent:GetEffectiveScale())
     p:ClearAllPoints()
     p:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
     T.SyncFilters()
@@ -1292,7 +1307,12 @@ local function TakeLink(link, focused)
     if not ((IsModifiedClick and IsModifiedClick("CHATLINK")) or (IsShiftKeyDown and IsShiftKeyDown())) then return false end
     -- the item's own name (gear of a version: the item's, as the list has it), else the one the link shows
     local id = FT.ItemIDFromLink(link)
-    return T.SearchFor((id and FT.Name(id)) or link:match("|h%[(.-)%]|h"))
+    local name = (id and FT.Name(id)) or link:match("|h%[(.-)%]|h")
+    if name == "" then -- not loaded by the game yet, never seen here: searched for when its name comes
+        FT.WhenNamed({ id }, function() if FT.Name(id) then T.SearchFor(FT.Name(id)) end end)
+        return true
+    end
+    return T.SearchFor(name)
 end
 T.TakeLink = TakeLink
 FT.LinkTakers = FT.LinkTakers or {}

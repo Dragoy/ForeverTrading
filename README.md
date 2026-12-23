@@ -33,10 +33,11 @@ house, without scanning), and the region's real sales help judge liquidity.
   the header switches whose prices you see. **Deals between the houses**: cheaper at one than the other sells it
   for - buy, carry it over, list it there, both cuts counted. A right click puts a deal on your **carry list**: at
   the other house the Sell page shows what you brought and what it cost.
-- **Trading** - at the auction house: buy from the order book, post from your bags (a suggested price, the
-  deposit, the cut, warnings) and watch **My auctions** (who undercut you, cancel) - every action confirmed with
-  the exact numbers first; when you are undercut it says whether to wait or post again. Optionally ForeverTrading
-  opens in place of the game's auction house window.
+- **Trading** - at the auction house: buy from the order book, post from your bags (a suggested price that never
+  undercuts your own lots, the deposit, the cut, warnings, **TO VENDOR** where a vendor is the better buyer) and
+  watch **My auctions** (who undercut you, cancel) - every action confirmed with the exact numbers first; when you
+  are undercut it says whether to wait or post again. Optionally ForeverTrading opens in place of the game's
+  auction house window.
 - **What's new** once a version and a **tour** of the window (Settings > About, `/ft news`, `/ft tour`).
 
 Install: download the latest release (or this repository) into `Interface/AddOns/ForeverTrading`.
@@ -108,6 +109,8 @@ English (Settings > Language).
 Shift-клик по предмету в любом списке — ссылка в чат; ПКМ по строке рынка — в избранное.
 
 ## Шрифт
+
+По умолчанию — узкий Arial самой игры, в классическом стиле — её стандартный шрифт. Другой шрифт и размер текста — в «Настройки → Общие».
 
 Sofia Sans Condensed Medium (Lettersoup, https://github.com/lettersoup/Sofia-Sans) — лежит в `media/`, лицензия SIL Open Font License 1.1 (`media/SofiaSansCondensed-OFL.txt`).
 

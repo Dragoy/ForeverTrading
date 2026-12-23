@@ -19,7 +19,7 @@ function UI.Materials(parent, onPick)
     f.recipe = UI.Button(f, L["Recipe"], 10, 18, "default", function()
         if f.r then FT.OpenRecipe(f.r.key) end
     end)
-    f.recipe.label:SetFont(UI.FONT, 11, "")
+    UI.SetFont(f.recipe.label, 11)
     f.recipe:FitText(16)
     f.recipe:SetPoint("TOPRIGHT", -6, -7)
     f.recipe:SetTip(L["Recipe"], L["Open it on the Craft page"])

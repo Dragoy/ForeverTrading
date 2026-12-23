@@ -21,6 +21,17 @@ local function Parts(v)
     return { tonumber(a), tonumber(b), tonumber(c) or 0, tonumber(d) or 0 }
 end
 
+-- the number alone of what somebody says its version is (it is shown in your chat and the status bar: nothing of the
+-- sender's own words, colours or links); nil: none, or no number a version could have
+local function Clean(v)
+    local p = Parts(v)
+    if not p then return nil end
+    for i = 1, 4 do
+        if p[i] > 99999 then return nil end
+    end
+    return string.format("v%d.%d.%d", p[1], p[2], p[3]) .. (p[4] > 0 and "." .. p[4] or "")
+end
+
 -- true when version a is newer than b
 function V.Newer(a, b)
     local x, y = Parts(a), Parts(b)
@@ -77,7 +88,7 @@ FT.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
     -- whoever says its version uses ForeverTrading: the price exchange can whisper them later
     if sender and FT.Share and text:find("^V\t") then FT.Share.Met(sender) end
     if not On() then return end
-    local theirs = text:match("^V\t(.+)$")
+    local theirs = Clean(text:match("^V\t(.+)$"))
     if not theirs then return end
     if V.Newer(theirs, FT.VERSION) then
         if not V.newest or V.Newer(theirs, V.newest) then

@@ -145,7 +145,7 @@ function P.Rows()
             local s = FT.An.Stats(id)
             if s.price then
                 local value = s.price * qty
-                local signal, strength, reason = FT.An.SellSignal(s)
+                local signal, strength, reason = FT.An.SellSignal(s, id)
                 out[#out + 1] = { id = id, qty = qty, price = s.price, value = value, ch7 = s.ch7, stats = s,
                     signal = signal, strength = strength, reason = reason, chars = h.chars }
                 total = total + value

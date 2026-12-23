@@ -44,7 +44,8 @@ end
 -- `count` items at `unit` copper each in `auctions` auctions (several sellers: `owners` = list of names,
 -- `ownerCount` = how many the game counts there: its list of names may be shorter). An item's version (Variants.lua: a
 -- negative key) has its own order book here, its auctions counted in the item's already (not again in the totals).
-function S.AddLevel(acc, itemID, unit, count, auctions, owners, ownerCount)
+-- mine: how many of them are yours (S.MineIn; the level's 4th number).
+function S.AddLevel(acc, itemID, unit, count, auctions, owners, ownerCount, mine)
     if not (itemID and itemID ~= 0 and unit and unit > 0 and count and count > 0) then return end
     local version = itemID < 0
     unit = math.ceil(unit)
@@ -61,6 +62,7 @@ function S.AddLevel(acc, itemID, unit, count, auctions, owners, ownerCount)
     end
     lv[2] = lv[2] + count
     lv[3] = lv[3] + auctions
+    if mine and mine > 0 then lv[4] = (lv[4] or 0) + math.min(mine, count) end
     it.auctions = it.auctions + auctions
     it.qty = it.qty + count
     if type(owners) == "string" then owners = { owners } end
@@ -184,11 +186,31 @@ local function Whole(items, source)
     return whole
 end
 
+local Learn -- (below: the key an item is searched by from now on)
+
+-- Every auction read: the item of several versions is searched by the key of its cheapest one (a browse list tells the key
+-- itself, SaveSummary) - by the last one known its live search would bring a dearer version's price
+local function LearnCheapest(acc)
+    local function Low(it)
+        local low
+        for unit in pairs(it and it.levels or {}) do low = math.min(low or unit, unit) end
+        return low
+    end
+    for key, it in pairs(acc.items) do
+        if key < 0 then
+            local base = FT.Var.Base(key)
+            local itemKey = Low(it) == Low(acc.items[base]) and FT.Var.ItemKey(key)
+            if itemKey then Learn(base, itemKey) end
+        end
+    end
+end
+
 -- every auction of the auction house (ours or Auctionator's): books, observations, gone, the scan log;
 -- done(items, whole)
 function S.SaveFull(acc, t, source, done)
     if S.mode == "full" then S.phase = "save" end
     S.Ingest(acc, t, source, function(items)
+        LearnCheapest(acc)
         if not Whole(items, source) then
             if done then done(items, false) end
             return
@@ -320,6 +342,18 @@ local function MaxRows()
     return (FT.S.scanPages or 5) * 50
 end
 
+-- How many of a row of the auction house's answer are yours, your other characters' too. The game says that yours are in
+-- it, not whose are how many: the whole row when nobody else sells there, else its own count - one at the least.
+function S.MineIn(info)
+    local q, counted = info.quantity or 1, info.numOwnerItems or 0
+    if not (info.containsOwnerItem or info.containsAccountItem) then return math.min(q, counted) end
+    local own = (info.containsOwnerItem and 1 or 0) + (info.containsAccountItem and 1 or 0)
+    local sellers = math.max(info.totalNumberOfOwners or 0, type(info.owners) == "table" and #info.owners or 0)
+    if sellers == 0 and counted > 0 then return math.min(q, counted) end
+    if sellers <= own then return q end
+    return math.min(q, math.max(1, counted))
+end
+
 -- a commodity's listings (stackable goods): acc item, rows the game has, complete
 local function ReadCommodity(itemID)
     local acc = S.NewAcc()
@@ -328,7 +362,7 @@ local function ReadCommodity(itemID)
     for i = 1, math.min(n, MaxRows()) do
         local info = AH.GetCommoditySearchResultInfo(itemID, i)
         if info then
-            S.AddLevel(acc, itemID, info.unitPrice, info.quantity, 1, info.owners, info.totalNumberOfOwners)
+            S.AddLevel(acc, itemID, info.unitPrice, info.quantity, 1, info.owners, info.totalNumberOfOwners, S.MineIn(info))
             if info.unitPrice and info.quantity then
                 rows[#rows + 1] = { p = math.ceil(info.unitPrice), q = info.quantity,
                     o = FT.Sales.OwnersKey(info.owners, info.totalNumberOfOwners), tl = FT.Sales.TimeLeft(info) }
@@ -336,7 +370,7 @@ local function ReadCommodity(itemID)
         end
     end
     local full = not AH.HasFullCommoditySearchResults or AH.HasFullCommoditySearchResults(itemID)
-    if acc.items[itemID] then acc.items[itemID].rows = rows end
+    if acc.items[itemID] then acc.items[itemID].rows, acc.items[itemID].own = rows, true end
     return acc.items[itemID], n, full
 end
 
@@ -375,13 +409,14 @@ local function ReadItemKey(itemKey)
         local info = AH.GetItemSearchResultInfo(itemKey, i)
         -- buyoutAmount is the price of one; quantity is how many are listed at it (no buyout: bid only)
         if info and info.buyoutAmount and info.buyoutAmount > 0 then
-            S.AddLevel(acc, itemID, info.buyoutAmount, info.quantity or 1, 1, info.owners, info.totalNumberOfOwners)
+            local mine = S.MineIn(info)
+            S.AddLevel(acc, itemID, info.buyoutAmount, info.quantity or 1, 1, info.owners, info.totalNumberOfOwners, mine)
             local row = { p = math.ceil(info.buyoutAmount), q = info.quantity or 1,
                 o = FT.Sales.OwnersKey(info.owners, info.totalNumberOfOwners), tl = FT.Sales.TimeLeft(info) }
             rows[#rows + 1] = row
             local version = RowVersion(itemID, asked, info)
             if version then
-                S.AddLevel(acc, version, info.buyoutAmount, info.quantity or 1, 1, info.owners, info.totalNumberOfOwners)
+                S.AddLevel(acc, version, info.buyoutAmount, info.quantity or 1, 1, info.owners, info.totalNumberOfOwners, mine)
                 vrows[version] = vrows[version] or {}
                 vrows[version][#vrows[version] + 1] = row
             end
@@ -390,6 +425,7 @@ local function ReadItemKey(itemKey)
     local full = not AH.HasFullItemSearchResults or AH.HasFullItemSearchResults(itemKey)
     if acc.items[itemID] then acc.items[itemID].rows = rows end
     for key, list in pairs(vrows) do acc.items[key].rows = list end
+    for _, it in pairs(acc.items) do it.own = true end
     return acc.items[itemID], n, full, acc, asked
 end
 
@@ -400,7 +436,7 @@ local function SaveItem(itemID, it, n, full, source)
     it.partial = (not full or n > MaxRows()) or nil
     local ladder = Ladder(it)
     FT.Hist.SetBook(itemID, { t = t, levels = ladder, auctions = it.auctions, qty = it.qty, sellers = it.sellerCount,
-        source = source, partial = it.partial })
+        source = source, partial = it.partial, own = it.own })
     FT.Hist.Observe(itemID, ladder[1][1], it.qty, (not it.partial) and it.auctions or nil, t, source,
         (not it.partial and it.sellerCount > 0) and it.sellerCount or nil)
     if it.rows then FT.Sales.Observe(itemID, it.rows, t, it.partial, "search") end
@@ -501,6 +537,8 @@ function S.Progress()
         local text = string.format(L["My items: %d / %d"], math.min(S.idx, n), n)
         if S.pausedUntil and GetTime() < S.pausedUntil then
             text = text .. "  " .. L["(paused: you are searching)"]
+        elseif S.fullUntil and GetTime() < S.fullUntil then
+            text = text .. "  " .. L["(the auction house takes no more searches this minute: waiting)"]
         elseif S.current then
             text = text .. "  " .. (FT.Item(S.current) or "")
         end
@@ -772,13 +810,39 @@ local function Send()
     S.waiting, S.sentAt = true, GetTime()
 end
 
+-- The auction house may take only so many searches of an item in a minute (a hundred, by what TradeSkillMaster keeps to), and
+-- says nothing to one too many. So when no answer comes after about that many, "my items" waits until there is room and
+-- asks for the same item again - before 1.1.2027 it went on without it.
+local MINUTE_FULL = 90
+local searches = {} -- when they were made, ours and others', of the last minute
+local function LastMinute()
+    local now = GetTime()
+    while searches[1] and now - searches[1] >= 60 do table.remove(searches, 1) end
+    return now
+end
+local function Searched()
+    local now = LastMinute() -- (first: it makes the list shorter)
+    searches[#searches + 1] = now
+end
+-- seconds until there is room for the next one; nil: there is
+local function MinuteFull()
+    local now = LastMinute()
+    return #searches >= MINUTE_FULL and searches[1] + 60 - now or nil
+end
+
 local function Step()
     if S.mode ~= "mine" then return end
     if not FT.ahOpen then return S.Stop("closed") end
     if S.pausedUntil and GetTime() < S.pausedUntil then return end
+    if S.fullUntil and GetTime() < S.fullUntil then return end
     if S.waiting then
         if GetTime() - S.sentAt > ANSWER_TIMEOUT then
             S.waiting = false
+            local room = S.stage ~= "name" and MinuteFull()
+            if room then
+                S.fullUntil = GetTime() + room + 1
+                return
+            end
             if S.stage == "key" then
                 TryByName()
             else
@@ -856,7 +920,7 @@ function S.StartMine(quiet, ids)
     for _, id in ipairs(queue) do FT.RequestItem(id) end
     S.mode, S.queue, S.idx, S.deferred = "mine", queue, 0, {}
     NextItem()
-    S.pausedUntil = nil
+    S.pausedUntil, S.fullUntil = nil, nil
     FT.scanning = true
     S.ticker = C_Timer.NewTicker(0.1, Step)
     FT.Fire("FT_SCAN_START", "mine")
@@ -897,8 +961,8 @@ function S.KeyFor(id)
     return AH.MakeItemKey(id), "bare"
 end
 
--- a key found for an item (by a search by name): used from now on and kept for the next time
-local function Learn(id, key)
+-- a key found for an item (by a search by name, by every auction read): used from now on and kept for the next time
+function Learn(id, key)
     S.LoadListed()
     S.listed = S.listed or {}
     S.listed[id] = key
@@ -1063,9 +1127,11 @@ function S.LiveTick(id)
     return nil
 end
 
--- open an item: its search goes out at once instead of waiting for its turn
+-- open an item: its search goes out at once instead of waiting for its turn - also of gear that rests, as nothing was
+-- found under its key a moment ago (sold out: it may be listed again)
 function S.LiveNow(id)
     live.now = id
+    if id then live.rest[id] = nil end
     if not id then live.sentAt = 0 end
     LiveStep()
 end
@@ -1239,6 +1305,7 @@ local function HookSearches()
     if hooked or not Modern() then return end
     hooked = true
     local function Other(name)
+        if name == "SendSearchQuery" or name == "SendSellSearchQuery" then Searched() end
         if S.sending then return end
         S.otherAt = GetTime()
         if S.mode == "mine" then

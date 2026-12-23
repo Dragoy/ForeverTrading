@@ -17,6 +17,29 @@ end
 -- start, after the files are read (a table made with them would keep the English)
 local function News()
     local list = {
+        ["v1.1.2027"] = {
+            { L["Styles for the holidays"], L["Settings > General > Style: By season, the default now in place of Dark - on the days of a holiday in the game's calendar (Winter Veil, Lunar Festival, Noblegarden, Hallow's End, the Darkmoon Faire and others) the windows take its colours and a garland, on the other days they are dark. Any style can be chosen for good."],
+                function() FT.Show("settings") end },
+            { L["Your own lots are not undercut"], L["Selling proposes the price of the cheapest lot that isn't yours - the same price, no copper less: at the same price the auction house sells the lot posted later first. Your own lots, your other characters' too, are left out: your second lot no longer undercuts your first. In the order book yours have a bar on the left."]
+                .. Thanks("kernelplv (git)"),
+                function() FT.Show("sell"); FT.Tabs.sell.SetView("bags") end },
+            { L["TO VENDOR: a new signal"], L["In Selling, the portfolio, Signals, tooltips and on the marks in your bags: the auction house would bring no more than a vendor after its cut - or the item keeps coming back unsold, and the lost deposits eat what a sale would bring. How often it came back is told by the letters in your mailbox."]
+                .. Thanks("kernelplv (git)"),
+                function() FT.Show("sell"); FT.Tabs.sell.SetView("bags") end },
+            { L["Font and text size"], L["Settings > General: the font - the game's narrow Arial, the game's own or Sofia Sans - and the size of the letters: normal, larger, largest."],
+                function() FT.Show("settings") end },
+            { L["Items in your bags"], L["The game could block using items from your bags (a campfire, food, a recipe) and name ForeverTrading, until a /reload: after a Shift+click on a stack and a visit to the bank. It was so since 1.1.5; in 1.1.7 we wrote it was fixed, but the cause was another one. If that window shows up again, please send the author the line \"The game blocked...\" from your chat."],
+                nil },
+            { L["Item versions"], L["Gear with a random enchantment (\"of the Monkey\"): while the game is still loading it, it no longer takes the price of another version; once you post it, the price of your version is read again at once; what you sold of it no longer goes into the deals journal as an unknown item."]
+                .. Thanks("nabokov93 (git)"),
+                function() FT.Show("sell"); FT.Tabs.sell.SetView("bags") end },
+            { L["Deals journal"], L["A sale could be counted twice (the buyer's name comes a moment after the letter), several sold together as one, and of a letter with several stacks only the first. What was counted twice in the last 30 days is put right by itself."],
+                function() FT.Show("portfolio"); FT.Tabs.portfolio.SetView("journal") end },
+            { L["Good deals"], L["The carry list empties: an item leaves it once you have listed all you brought. The lots of your other characters are no longer offered: they can't be bought."],
+                function() FT.Show("signals"); FT.Tabs.signals.SetView("deals") end },
+            { L["Fixes"], L["- Taken out of the bank or a letter just before you closed it, a thing was counted twice in the portfolio; put into the bank then, not at all.\n- An item no longer listed could look listed the next day, or after a /reload.\n- My items could leave some unread when there are more than a hundred.\n- After a purchase the order book went on showing the lots bought for a few seconds.\n- Price exchange: prices lost on the way were never asked for again.\n- An item could show without its name, as [], in chat and in My auctions.\n- Gear could keep an old price: for two minutes when it had sold out and was listed again, or a dearer version's after a deep scan.\n- The sides of buttons and frames could vanish at some sizes and places of the window.\n- This window could be taller than a small screen.\n- Sofia Sans could fail to load after the game was started.\n- The warning of a price under the fair one had a plus before its percent.\n- Settings > About had an empty space in it."],
+                nil },
+        },
         -- a hotfix of v1.1.7 (HOTFIX_OF): its news are those of v1.1.7, then this
         ["v1.1.7.1"] = {
             { L["Crafting: risk and price jumps"], L["Signals > Worth crafting: a profitable recipe on a shaky market (more sellers, flooded, the price falling) is no longer under Hold / avoid - it has its own part below the sure ones, Craft at risk, tried at the price its risk points to: CRAFT/RISK - still a profit there, RISK - a loss; the tooltip gives the price it is profitable above. When today's price is a jump, the profit is counted at the fair price, and the item's tooltip, the Signals row and the Craft page say so; the Craft page's item price is today's at the auction house."],
@@ -39,7 +62,7 @@ local function News()
                 function() FT.Show("market"); FT.Tabs.market.ClearSelection() end },
             { L["Buying and posting"], L["Buying takes no more than others sell (your own lots can't be bought), as the game's window does; gear whose version sold out is looked up by name; auctions of several copies are bought too. Posting: the versions of an item in your bags are each a row at its own price; of a posting of several, when one was bought, the rest can be taken off."],
                 function() FT.Show("sell"); FT.Tabs.sell.SetView("bags") end },
-            { L["Fixes"], L["The FT tab on the auction house window: short, at the end of the row (after other addons' tabs) and no longer in the window's own list of tabs - that made the game block using items from your bags (learning a recipe, eating). A right-click on a bag item with ForeverTrading in place of the auction house window opens it on the Selling page; a blocked action is named in chat."],
+            { L["Fixes"], L["The FT tab on the auction house window: short, at the end of the row (after other addons' tabs). A right-click on a bag item with ForeverTrading in place of the auction house window opens it on the Selling page; a blocked action is named in chat."],
                 nil },
         },
         ["v1.1.6"] = {
@@ -122,6 +145,11 @@ local function News()
                 nil },
         },
     }
+    -- the New Year's card: on its days only (UI/Card.lua)
+    if FT.Card and FT.Card.Holidays() then
+        table.insert(list["v1.1.2027"], 1, { L["Happy New Year!"], L["This version's number is for 2027. The card with wishes opens the first time you open the window, up to January 14; again: the envelope at the top of the window, or /ft newyear."],
+            function() FT.Card.Show() end })
+    end
     -- TradeSkillMaster as a price source: while its link is in (Sources/TSM.lua)
     if FT.TSM then
         table.insert(list["v1.1.5"], 4, { "TradeSkillMaster", L["Settings > Sources > TradeSkillMaster (off by default): the prices TSM's desktop app downloads go into the history at each login, and while an item's own history is short TSM's market value and the region's sales stand in."]
@@ -143,11 +171,11 @@ local function ListFor(v)
 end
 
 local win
-local WIDTH = 560
+local WIDTH, WIDEST = 560, 920 -- as wide as a long list needs to be on the screen (Layout)
 -- the rows' texts have a fixed width (the window's less its sides and the Show button): their height is known at
 -- once - measured with two anchors instead, a text not laid out yet measured wrong and spread over the next row
 -- once the window was moved
-local TEXT_W = WIDTH - 40 - 96
+local SIDES = 40 + 96
 local Layout
 
 local function Build()
@@ -171,6 +199,7 @@ local function Build()
         self:StopMovingOrSizing()
         Layout()
     end)
+    UI.Cornice(win)
     -- seen: not again for this version
     win:SetScript("OnHide", function()
         if FT.db then FT.db.newsSeen = FT.VERSION_TEXT end
@@ -179,7 +208,7 @@ local function Build()
     win.title = UI.Text(win, 16, "text")
     win.title:SetPoint("TOPLEFT", 20, -18)
     local close = UI.Button(win, "×", 26, 26, "ghost", function() win:Hide() end)
-    close.label:SetFont(UI.FONT, 18, "")
+    UI.SetFont(close.label, 18)
     close:SetPoint("TOPRIGHT", -10, -10)
     win.sub = UI.Text(win, 11, "dim")
     win.sub:SetPoint("TOPLEFT", win.title, "BOTTOMLEFT", 0, -4)
@@ -203,11 +232,9 @@ local function Row(i)
     r = CreateFrame("Frame", nil, win)
     r.title = UI.Text(r, 13, "accent")
     r.title:SetPoint("TOPLEFT", 0, 0)
-    r.title:SetWidth(TEXT_W)
     r.title:SetJustifyH("LEFT")
     r.text = UI.Text(r, 11, "muted")
     r.text:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -3)
-    r.text:SetWidth(TEXT_W)
     if r.text.SetWordWrap then r.text:SetWordWrap(true) end
     r.text:SetJustifyH("LEFT")
     r.text:SetJustifyV("TOP")
@@ -238,7 +265,6 @@ function N.Show(version)
         return
     end
     if not win then Build() end
-    win:SetWidth(WIDTH)
     win.title:SetText(string.format(L["What's new in ForeverTrading %s"], v))
     for i, item in ipairs(list) do
         local r = Row(i)
@@ -258,12 +284,13 @@ function N.Show(version)
     C_Timer.After(0.3, Layout)
 end
 
--- the rows one under another, each as tall as its text; the window as tall as all of them
-Layout = function()
-    if not win then return end
+-- the rows one under another, each as tall as its text, in a window so wide; how tall it is then
+local function Place(width)
     local y = -64
     for i = 1, win.count or 0 do
         local r = win.rows[i]
+        r.title:SetWidth(width - SIDES)
+        r.text:SetWidth(width - SIDES)
         local h = math.ceil(r.title:GetStringHeight()) + 3 + math.max(14, math.ceil(r.text:GetStringHeight()))
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", 20, y)
@@ -271,14 +298,30 @@ Layout = function()
         r:SetHeight(h)
         y = y - h - 12
     end
-    win:SetHeight(-y + 56)
+    return -y + 56
 end
 
--- The main window opened: once a session, what's new for a version not seen yet - or, on a first install,
--- the tour offered
-function N.OnWindow()
-    if N.checked or not FT.db then return end
-    N.checked = true
+-- the window as tall as all of them. A list too long for the screen: wider first, so that it takes fewer lines; if that
+-- isn't enough (big letters, a small screen), the whole window smaller
+Layout = function()
+    if not win then return end
+    local scale, room = FT.S.scale or 1, UIParent:GetHeight() - 16
+    local widest = math.max(WIDTH, math.min(WIDEST, UIParent:GetWidth() / scale - 40))
+    local width, height = WIDTH, Place(WIDTH)
+    while (height + UI.CorniceRoom()) * scale > room and width < widest do
+        width = math.min(width + 40, widest)
+        height = Place(width)
+    end
+    win:SetWidth(width)
+    win:SetHeight(height)
+    UI.Scale(win, math.min(scale, room / (height + UI.CorniceRoom())))
+    UI.Settle(win)
+end
+
+FT.On("FT_FONT", function() if win and win:IsShown() then Layout() end end)
+
+-- what's new for a version not seen yet - or, on a first install, the tour offered
+local function Offer()
     if FT.freshInstall and not FT.db.tourOffered then
         FT.db.tourOffered = true
         FT.db.newsSeen = FT.VERSION_TEXT
@@ -299,5 +342,21 @@ function N.OnWindow()
             FT.db.newsSeen = FT.VERSION_TEXT
         end
     end
+end
+
+-- The main window opened: once a session, that - in the holidays the New Year's card first (UI/Card.lua). What's new is
+-- behind a button of it; not pressed, what's new comes the next session. A first install is offered the tour once the
+-- card is closed (closed with the main window: when that opens again).
+function N.OnWindow()
+    if N.checked or not FT.db then return end
+    N.checked = true
+    if not (FT.Card and FT.Card.Due()) then
+        Offer()
+        return
+    end
+    FT.Card.Show(function()
+        if not FT.freshInstall then return end
+        if FT.IsShown() then Offer() else N.checked = false end
+    end)
 end
 

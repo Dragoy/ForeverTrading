@@ -12,6 +12,7 @@ local V = {}
 FT.Var = V
 
 local SPAN, HALF = 1048576, 524288 -- 2^20; a suffix from -HALF to HALF - 1
+V.HALF = HALF
 
 -- the price key of an item's version (suffix 0: the item itself)
 function V.Key(itemID, suffix)
@@ -129,9 +130,9 @@ function V.Of(id, shown)
     return id, false
 end
 
--- the key of the item a link shows, and whether it is known (as V.Of)
-function V.FromLink(link)
-    return V.Of(FT.ItemIDFromLink(link), V.Shown(link))
+-- the key of a version by its name alone (a letter about a sale has no link); nil: no version known by it
+function V.ByName(name)
+    return type(name) == "string" and Index()[name] or nil
 end
 
 -- weapons and armor (necklaces and rings too): the items that can have versions
@@ -140,6 +141,18 @@ function V.Equipment(itemID)
     if not (GetInstant and type(itemID) == "number" and itemID > 0) then return false end
     local classID = select(6, GetInstant(itemID))
     return classID == 2 or classID == 4
+end
+
+-- a link without a name in it ("[]"): the game hasn't loaded the item yet
+function V.Nameless(link)
+    return V.Shown(link) == ""
+end
+
+-- the key of the item a link shows, and whether it is known (as V.Of). Nameless weapons and armor may be any version
+function V.FromLink(link)
+    local id = FT.ItemIDFromLink(link)
+    if V.Nameless(link) then return id, not V.Equipment(id) end
+    return V.Of(id, V.Shown(link))
 end
 
 -- the item in a bag slot (id, its link): its key, and whether it is known. The auction house's own key of it first

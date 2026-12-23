@@ -583,7 +583,7 @@ function C.Update()
     end
     -- the biggest font the result fits in
     for _, size in ipairs(RESULT_SIZES) do
-        result:SetFont(UI.FONT, size, "")
+        UI.SetFont(result, size)
         result:SetText(shown)
         if result:GetStringWidth() <= RESULT_W then break end
     end
@@ -713,7 +713,7 @@ end
 -- one line of text in the addon's font at `size`, as the game measures it (a guess when it can't)
 local function LineHeight(parent, size)
     local probe = parent:CreateFontString(nil, "OVERLAY")
-    probe:SetFont(UI.FONT, size, "")
+    UI.SetFont(probe, size)
     probe:SetText("Ag\nAg\nAg")
     local h = (probe:GetStringHeight() or 0) / 3
     probe:Hide()
@@ -758,15 +758,17 @@ local function Build()
     win:SetScript("OnDragStart", function(self) self:StartMoving() end)
     win:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
+        UI.Settle(self)
         local a, _, b, x, y = self:GetPoint(1)
         DB().point = { a, b, x, y }
     end)
+    UI.Cornice(win)
 
     local title = UI.Text(win, 14, "text")
     title:SetPoint("TOPLEFT", 14, -12)
     title:SetText(L["Calculator"])
     local close = UI.Button(win, "×", 24, 24, "ghost", function() win:Hide() end)
-    close.label:SetFont(UI.FONT, 17, "")
+    UI.SetFont(close.label, 17)
     close:SetPoint("TOPRIGHT", -8, -7)
     local help = UI.Button(win, "?", 24, 24, "ghost")
     help:SetPoint("RIGHT", close, "LEFT", -2, 0)
@@ -794,7 +796,7 @@ local function Build()
     box:SetMultiLine(true)
     box:SetAutoFocus(false)
     box:EnableMouse(true)
-    box:SetFont(UI.FONT, 14, "")
+    UI.SetFont(box, 14)
     box:SetTextColor(UI.RGB("text"))
     box:SetJustifyH("LEFT")
     box:SetTextInsets(0, 0, 0, 0)
@@ -935,7 +937,7 @@ local function Build()
 
     -- the keys
     local ug, us, uc = Units()
-    local fancy = type(UI.FONT) == "string" and UI.FONT:find("SofiaSans", 1, true) ~= nil
+    local fancy = UI.fontKey ~= "game" -- (its Russian file has no minus sign)
     local times, divide, minus = fancy and "\195\151" or "*", fancy and "\195\183" or "/", fancy and "\226\136\146" or "-"
     -- { label, what goes in, a coin shown instead of the label }: the units are the game's coins (their letter goes in);
     -- the point is a point in both languages (a comma before three digits is thousands, as the addon writes them)
@@ -971,7 +973,7 @@ local function Build()
                 C.Insert(k[2])
             end
         end)
-        b.label:SetFont(UI.FONT, 13, "")
+        UI.SetFont(b.label, 13)
         b:SetPoint("TOPLEFT", 14 + col * (KW + GAP), -190 - shift - row * (KH + GAP))
         if style == "ghost" then UI.Border(b, "line") end
         if k[3] then
@@ -1054,7 +1056,8 @@ end
 
 function C.Open()
     if not win then Build() end
-    win:SetScale(FT.S.scale or 1)
+    UI.Scale(win, FT.S.scale or 1)
+    UI.Settle(win)
     win:Show()
     win:Raise()
     box:SetFocus()
@@ -1086,17 +1089,17 @@ function C.InsertItem(itemID)
 end
 
 ---------------------------------------------------------------------------
--- Shift+click on an item while the calculator is open: the item goes in. Its line has the keyboard: it gets the item
--- first (before the game's chat line or auction house search); open without the keyboard: after them, when neither
--- took it (the split stack window doesn't open then). Only a chat-link click (Shift): ForeverTrading's lists ask the
--- game's handler about every click, and a plain one must go on to open the item.
+-- Shift+click on an item while the calculator is open: the item goes in - its line has the keyboard, or nothing of the
+-- game's took it (the chat line, the auction house's search). Only a chat-link click (Shift): ForeverTrading's lists ask
+-- the game's handler about every click, and a plain one must go on to open the item.
 ---------------------------------------------------------------------------
 local function TakeLink(link, focused)
     if not (win and win:IsShown() and type(link) == "string" and link:find("|Hitem:", 1, true)) then return false end
     local chatLink = (IsModifiedClick and IsModifiedClick("CHATLINK")) or (IsShiftKeyDown and IsShiftKeyDown())
     if not chatLink then return false end
     if focused and not box:HasFocus() then return false end
-    InsertValue(link)
+    -- (an item the game hasn't loaded yet: no name in its link)
+    if link:find("|h[]|h", 1, true) then C.InsertItem(FT.ItemIDFromLink(link)) else InsertValue(link) end
     return true
 end
 C.TakeLink = TakeLink
@@ -1104,10 +1107,15 @@ C.TakeLink = TakeLink
 ---------------------------------------------------------------------------
 -- Shift+click on an item (bags, a profession window, chat links, ForeverTrading's lists) into a box of ours, as the
 -- game's auction house takes it into its search. FT.LinkTakers: fn(link, focused) -> true when it took the item.
--- focused: only when its box has the keyboard - asked before the game's own (chat, macros, the auction house). Not
--- focused: when its window shows - after the game's (nothing else took it), or before it when the game's auction house
--- window is open out of sight (ForeverTrading in its place: it would take the item unseen) and no other box has the
--- keyboard. In order: the calculator (a window opened for it), then the Market's search box (UI/TabMarket.lua).
+-- focused: only when its box has the keyboard. Not focused: when its window shows and nothing of the game's took the
+-- item (its auction house window open but out of sight, ForeverTrading in its place, doesn't count: it takes it unseen).
+-- In order: the calculator (a window opened for it), then the Market's search box (UI/TabMarket.lua).
+-- The game's own functions are only followed (hooksecurefunc), never put another in place of: whatever the game does
+-- after calling a function of ours counts as ours. 1.1.5 - 1.1.7.1 did that with HandleModifiedItemClick: a Shift+click
+-- on a stack made the game's split window ours, closing a bank's or a merchant's window next to another one then the
+-- window manager, the next visit to the bank its panel - and every item used from the bags was refused until a reload
+-- ("ForeverTrading has been blocked from an action only available to the Blizzard UI"). Tests: taint/ (the game's own
+-- interface files under an emulated taint).
 ---------------------------------------------------------------------------
 FT.LinkTakers = FT.LinkTakers or {}
 table.insert(FT.LinkTakers, 1, TakeLink)
@@ -1131,18 +1139,47 @@ local function HiddenAuctionHouse()
     return S ~= nil and S.WindowOnScreen ~= nil and not S.WindowOnScreen()
 end
 
-local function Wrap(orig)
-    return function(link, ...)
-        if Take(link, true) then return true end
-        if HiddenAuctionHouse() and Take(link, false) then return true end
-        return orig(link, ...) or Take(link, false)
-    end
+-- did something of the game's take the item: a box with the keyboard (chat, a macro, a search), the chat line open, the
+-- auction house's search on the screen (as the game's own order has it: ChatFrameUtil.InsertLink)
+local function GameTook()
+    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then return true end
+    if ChatFrameUtil and ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow() then return true end
+    local f, modes = AuctionHouseFrame, AuctionHouseFrameDisplayMode
+    if not (f and f.IsVisible and f:IsVisible()) or HiddenAuctionHouse() then return false end
+    local mode = f.displayMode
+    return mode == nil or modes == nil or mode == modes.Buy or mode == modes.ItemBuy or mode == modes.CommoditiesBuy or mode == modes.WoWTokenBuy
+end
+
+-- the game goes on to split a stack that was Shift+clicked: not when the item went into a box of ours. (With a key held
+-- that window closes by running the key's binding, which only the game may: then it stays)
+local function NoSplit()
+    local s = StackSplitFrame
+    if s and s.IsShown and s:IsShown() and not (type(s.down) == "table" and next(s.down)) then s:Hide() end
+end
+
+local own = false -- the game's handler called by a list of ours (C.LinkClick asks the takers itself)
+local function After(link)
+    if own then return end
+    if Take(link, true) or (not GameTook() and Take(link, false)) then C_Timer.After(0, NoSplit) end
 end
 
 FT.On("FT_READY", function()
-    if type(HandleModifiedItemClick) == "function" then HandleModifiedItemClick = Wrap(HandleModifiedItemClick) end
-    if type(ChatEdit_InsertLink) == "function" then ChatEdit_InsertLink = Wrap(ChatEdit_InsertLink) end
+    if not hooksecurefunc then return end
+    for _, name in ipairs({ "HandleModifiedItemClick", "ChatEdit_InsertLink" }) do
+        if type(_G[name]) == "function" then hooksecurefunc(name, After) end
+    end
 end)
+
+-- a modified click on an item in a list of ours: into the box of ours that has the keyboard, else the game's (chat, the
+-- dressing room, its auction house on the screen), else ours; true when something took it
+function C.LinkClick(link)
+    if Take(link, true) then return true end
+    if HiddenAuctionHouse() and Take(link, false) then return true end
+    own = true
+    local ok, took = pcall(HandleModifiedItemClick, link)
+    own = false
+    return (ok and took) or Take(link, false)
+end
 
 -- a click anywhere else lets the keyboard go (to move, to type in chat) - not a Shift+click: that brings an item
 FT.On("GLOBAL_MOUSE_DOWN", function()

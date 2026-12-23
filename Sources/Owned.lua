@@ -16,8 +16,7 @@ for _, name in ipairs({ "CancelAuction" }) do
     Game[name] = AH and AH[name]
 end
 local list, readAt   -- this visit's list: { auctionID, itemID, link, qty, unit, bid, timeLeft, seconds, sold }
-local cancelling     -- { auctionID, itemID, link, qty, sent, sentAt, said }
-local ourCallAt
+local cancelling     -- { auctionID, itemID, key (its version's, else the item), link, qty, sent, sentAt, said }
 
 -- why the auction house said no, in its own words when it gave them (for the chat line)
 local function ErrorName(code)
@@ -128,33 +127,84 @@ local function MineOf(key)
     return mine
 end
 
+-- Which lots of an order book are yours: price -> how many. The auction house's own answer says it, your other
+-- characters' lots too (book.own: read since you logged in); any other book: by the list of your auctions.
+function O.MineIn(key, book)
+    local mine = {}
+    if not (book and book.levels) then return mine end
+    local listed = not book.own and MineOf(key) or nil
+    for _, lv in ipairs(book.levels) do
+        local n = book.own and lv[4] or listed and listed[lv[1]] or 0
+        if n > 0 then mine[lv[1]] = math.min(n, lv[2]) end
+    end
+    return mine
+end
+
+-- the order book of an item when it is as new as its price
+local function FreshBook(key, t)
+    local book = FT.Hist.Book(key)
+    if book and book.levels and #book.levels > 0 and book.source ~= "mastercraft" and (book.t or 0) >= (t or 0) - 600 then
+        return book
+    end
+    return nil
+end
+
 -- How your auction stands against the others' (your own lots left out): { low = the others' lowest, ahead = how
--- many of theirs are cheaper than yours (nil: unknown), sure = from an order book as new as the price } - nil
--- when no price is known
+-- many of theirs are cheaper than yours (nil: unknown), same = how many of theirs are at your price, sure = from an
+-- order book as new as the price } - nil when no price is known
 function O.Competition(a)
     if a.sold or not a.unit then return nil end
     -- gear against the other lots of its own version (another version is another price)
     local key = O.Key(a)
     local p, t, _, _, gone = FT.Price(key)
-    local mine = MineOf(key)
-    local book = FT.Hist.Book(key)
-    if book and book.levels and #book.levels > 0 and book.source ~= "mastercraft" and (book.t or 0) >= (t or 0) - 600 then
-        local ours, low, ahead = math.ceil(a.unit), nil, 0
+    local book = FreshBook(key, t)
+    if book then
+        local mine = O.MineIn(key, book)
+        local ours, low, ahead, same = math.ceil(a.unit), nil, 0, 0
         for _, lv in ipairs(book.levels) do
             local q = lv[2] - (mine[lv[1]] or 0)
             if q > 0 then
                 low = low or lv[1]
-                if lv[1] < ours then ahead = ahead + q end
+                if lv[1] < ours then ahead = ahead + q elseif lv[1] == ours then same = q end
             end
         end
-        return { low = low, ahead = ahead, sure = true, t = book.t }
+        return { low = low, ahead = ahead, same = same, sure = true, t = book.t }
     end
     if p and not gone then
         -- the lowest price may be one of yours: then nobody else is known to be under you
-        if mine[math.ceil(p)] then return { low = nil, sure = false, t = t } end
+        if MineOf(key)[math.ceil(p)] then return { low = nil, sure = false, t = t } end
         return { low = p, sure = false, t = t }
     end
     return nil
+end
+
+-- What is listed of an item (or a version of it) as one more lot of yours finds it: { low = the others' cheapest (nil:
+-- only yours are listed), mine = your own cheapest, when nobody else is cheaper, sure = by an order book as new as the
+-- price } - nil when none are listed, or no price is known
+function O.Market(key)
+    local p, t, _, _, gone = FT.Price(key)
+    if not p or gone then return nil end
+    p = math.ceil(p)
+    local book, m = FreshBook(key, t), nil
+    if book then
+        local mine = O.MineIn(key, book)
+        for _, lv in ipairs(book.levels) do
+            -- from the price known on: a newer look may have seen the cheaper ones gone
+            if lv[1] == p then m = { sure = true, t = book.t } end
+            if m then
+                local own = mine[lv[1]] or 0
+                if own > 0 then m.mine = m.mine or lv[1] end
+                if lv[2] > own then
+                    m.low = lv[1]
+                    return m
+                end
+            end
+        end
+        if m then return m end
+    end
+    -- the price alone: one of yours by the list of your auctions, or somebody's
+    if MineOf(key)[p] then return { mine = p, sure = false, t = t } end
+    return { low = p, sure = false, t = t }
 end
 
 -- the others' lowest price under yours: someone undercut you (nil: you are the cheapest, or no price known);
@@ -183,16 +233,17 @@ local function Hours(sec)
 end
 
 -- Undercut: wait, or take it off and post it again? { kind = "wait" / "repost" / "low" / "check", target (the price
--- to post again at), text }. It weighs what is listed under yours against what sells in the time yours has left
--- (FT.Sales), and a price posted again far under the fair or the vendor's price.
+-- to post again at: the others' lowest - at one price the lot posted later sells first), text }. It weighs what is
+-- listed under yours against what sells in the time yours has left (FT.Sales), and a price posted again far under the
+-- fair or the vendor's price.
 function O.Advice(a)
     local low, c = O.Undercut(a)
     if not low then return nil end
-    local target = low - 1
+    local target = low
     local s = FT.An.Stats(O.Key(a))
     local vendor = FT.SellPriceKnown(a.itemID)
     if (vendor and target * (1 - FT.Cut()) < vendor) or (s.fair and target < s.fair * 0.8) then
-        return { kind = "low", target = target, text = string.format(L["Under the lowest would be %s: far under its fair price (or the vendor's). Rather wait for the cheap lots to go, or let yours run out."], FT.Money(target, "short")) }
+        return { kind = "low", target = target, text = string.format(L["The lowest is %s now: far under its fair price (or the vendor's). Rather wait for the cheap lots to go, or let yours run out."], FT.Money(target, "short")) }
     end
     local r, left = s.sales, O.SecondsLeft(a)
     if c.sure and r and r.hours >= 3 and left then
@@ -234,7 +285,7 @@ local function TakenOff(itemID)
     local w = itemID and O.repost[itemID]
     if not (w and w.pending) then return end
     w.pending = nil
-    FT.Print(L["Take it from your mailbox: back in your bags, the Sell page has it first, at a copper under the lowest."])
+    FT.Print(L["Take it from your mailbox: back in your bags, the Sell page has it first, at the lowest price now."])
 end
 
 -- posted again (or given up after a while): no longer waited for
@@ -259,7 +310,7 @@ FT.On("BAG_UPDATE_DELAYED", function()
     for itemID, w in pairs(O.repost) do
         if not w.pending and not w.back and GetCount and GetCount(itemID) > (w.count or 0) then
             w.back = true
-            FT.Print(string.format(L["%s is back in your bags: the Sell page has it first, at a copper under the lowest."],
+            FT.Print(string.format(L["%s is back in your bags: the Sell page has it first, at the lowest price now."],
                 FT.ItemText(itemID, 40)))
             FT.Fire("FT_OWNED_CHANGED")
         end
@@ -273,22 +324,24 @@ local told = {} -- auctionID -> the lowest price it was told for
 
 local function TellUndercuts()
     if FT.S.undercutAlert == false or not list then return end
-    local news = {}
+    local news, keys = {}, {}
     for _, a in ipairs(list) do
         local low = (not a.sold) and O.Undercut(a)
         if low and a.auctionID and told[a.auctionID] ~= low then
             told[a.auctionID] = low
-            news[#news + 1] = a
+            news[#news + 1] = { a = a, low = low }
+            if #news <= 4 then keys[#keys + 1] = O.Key(a) end
         end
     end
     if #news == 0 then return end
-    for i = 1, math.min(#news, 4) do
-        local a = news[i]
-        local low = O.Undercut(a)
-        FT.Print(string.format(L["Undercut: %s - yours %s, now %s."], a.link or FT.ItemText(a.itemID, 40),
-            FT.Money(math.ceil(a.unit), "short"), FT.Money(low, "short")))
-    end
-    if #news > 4 then FT.Print(string.format(L["...and %d more: Sell > My auctions."], #news - 4)) end
+    FT.WhenNamed(keys, function()
+        for i = 1, math.min(#news, 4) do
+            local a, low = news[i].a, news[i].low
+            FT.Print(string.format(L["Undercut: %s - yours %s, now %s."], FT.LinkText(a.link, O.Key(a), 40),
+                FT.Money(math.ceil(a.unit), "short"), FT.Money(low, "short")))
+        end
+        if #news > 4 then FT.Print(string.format(L["...and %d more: Sell > My auctions."], #news - 4)) end
+    end)
 end
 
 local function SoonTell() FT.Debounce("undercuts", 2, TellUndercuts) end
@@ -445,8 +498,8 @@ function O.Cancel(a)
         FT.Print(L["Reading your auctions from the auction house: the question comes in a moment."])
         return false
     end
-    local p = { auctionID = a.auctionID, itemID = a.itemID, link = a.link, qty = a.qty }
-    local text = string.format(L["Take %s x %s off the auction house?"], FT.Num(a.qty), a.link or FT.ItemText(a.itemID, 40)) .. "\n"
+    local p = { auctionID = a.auctionID, itemID = a.itemID, key = O.Key(a), link = a.link, qty = a.qty }
+    local text = string.format(L["Take %s x %s off the auction house?"], FT.Num(a.qty), FT.LinkText(p.link, p.key, 40)) .. "\n"
         .. L["It comes back by mail; the deposit isn't returned."]
     if AH.GetCancelCost then
         local ok, cost = pcall(AH.GetCancelCost, a.auctionID)
@@ -505,7 +558,7 @@ FT.On("AUCTION_CANCELED", function(auctionID)
     FT.Debug("owned: event AUCTION_CANCELED", tostring(auctionID))
     local p = cancelling
     if p and p.sent and (auctionID == nil or auctionID == p.auctionID) then
-        FT.Print(string.format(L["Taken off: %s x %s (it comes by mail)."], FT.Num(p.qty), p.link or FT.ItemText(p.itemID, 40)))
+        FT.Print(string.format(L["Taken off: %s x %s (it comes by mail)."], FT.Num(p.qty), FT.LinkText(p.link, p.key, 40)))
         cancelling = nil
         O.Remove(p.auctionID)
         TakenOff(p.itemID)
@@ -530,7 +583,7 @@ FT.On("CHAT_MSG_SYSTEM", function(message)
     if type(message) ~= "string" or not (p and p.sent) then return end
     FT.Debug("owned: system line", message)
     if ERR_AUCTION_REMOVED and message == ERR_AUCTION_REMOVED then
-        FT.Print(string.format(L["Taken off: %s x %s (it comes by mail)."], FT.Num(p.qty), p.link or FT.ItemText(p.itemID, 40)))
+        FT.Print(string.format(L["Taken off: %s x %s (it comes by mail)."], FT.Num(p.qty), FT.LinkText(p.link, p.key, 40)))
         cancelling = nil
         O.Remove(p.auctionID)
         TakenOff(p.itemID)

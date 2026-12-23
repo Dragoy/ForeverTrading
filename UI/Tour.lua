@@ -62,7 +62,7 @@ local function MakeSteps() return {
       text = L["Cheaper at one auction house than the other sells it for. A right click on a deal puts it on your carry list: it stays here, and at the other auction house the Sell page shows what you brought and what it cost."],
       target = function() return Tab("signals").dealsKind end },
     { title = L["Selling"], tab = "sell", prep = function() Tab("sell").SetView("bags") end,
-      text = L["Your bags at market prices: a copper under the lowest, the deposit, the cut, and warnings. My auctions: who undercut you, and whether to wait or post again."],
+      text = L["Your bags at market prices: the others' lowest, the deposit, the cut, and warnings; TO VENDOR where a vendor is the better buyer. My auctions: who undercut you, and whether to wait or post again."],
       target = function() return Tab("sell").viewSeg end },
     { title = L["Sorting"], tab = "sell", prep = function() Tab("sell").SetView("bags") end,
       text = L["Click a column's title: the list sorted by it; again: the other way round; a third time: the list's own order. \"by type\" in the Item column: the auction house's categories, each under a heading. The choice is kept, on every page with such columns."],
@@ -114,12 +114,14 @@ local function Place()
     ring:ClearAllPoints()
     ring:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x0, y0)
     ring:SetSize(x1 - x0, y1 - y0)
+    UI.Settle(ring)
     -- the note under the part, else over it; within the screen
     local nh = note:GetHeight()
     local ny = (y0 - 12 - nh > 8) and (y0 - 12 - nh) or math.min(H - nh - 8, y1 + 12)
     local nx = math.max(8, math.min(W - NOTE_W - 8, x0))
     note:ClearAllPoints()
     note:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", nx, ny)
+    UI.Settle(note)
     return true
 end
 
@@ -219,6 +221,7 @@ function TR.Start()
     STEPS = STEPS or MakeSteps()
     FT.Show("market")
     if FT.News and FT.News.Hide then FT.News.Hide() end
+    if FT.Card then FT.Card.Hide() end
     overlay:Show()
     TR.Go(1, 1)
 end

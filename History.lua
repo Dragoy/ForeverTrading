@@ -454,13 +454,17 @@ function H.EachSince(since, fn)
     end
 end
 
--- a full scan didn't find it: none listed right now (its last price stays)
+-- a full scan didn't find it: none listed right now (its last price stays: today's, or of the last day it was seen)
 function H.Gone(itemID, t, source)
     local cur = latest[itemID]
     local p = cur and cur.p
     if not p then
         local tr = Today(itemID)
         p = tr and tr.c
+    end
+    if not p then
+        local last = RecentDays(itemID, 1)[1]
+        p = last and last.c
     end
     latest[itemID] = { p = p, q = 0, n = 0, t = t or time(), source = source or "full", gone = true }
     H.MarkChanged(nil, itemID)
@@ -660,7 +664,8 @@ local function BookText(book)
     return table.concat(parts)
 end
 
--- book = { t, levels = { {price, qty, auctions}, ... } cheapest first, auctions, qty, sellers, source, partial }
+-- book = { t, levels = { {price, qty, auctions, yours}, ... } cheapest first, auctions, qty, sellers, source, partial,
+-- own = the auction house said which lots are yours (the 4th number of a level; not kept in the saved data) }
 function H.SetBook(itemID, book)
     books[itemID] = book
     if H.Tracked(itemID) then dirtyBooks[itemID] = true end
@@ -1052,15 +1057,35 @@ end
 ---------------------------------------------------------------------------
 -- The price now: price, time it was seen, source, listed now, gone
 ---------------------------------------------------------------------------
+-- An item not looked at in this session (a /reload, an item of the days before), seen last before `t`: true when the last
+-- whole scan came after that - it found none (in the session of the scan H.Gone says so). Not of a version (Variants.lua):
+-- a scan may have seen it without knowing it.
+local function GoneBefore(itemID, t)
+    local scan = type(itemID) == "number" and itemID > 0 and FT.R().meta.lastFull
+    return scan and t < scan or nil
+end
+
+-- what the day candles say: price, time, listed, gone
+local function OfTheDays(itemID)
+    local tr = Today(itemID)
+    if tr then
+        local t = tr.m * 60 + EPOCH
+        local gone = GoneBefore(itemID, t + 120)
+        return tr.c, t, gone and 0 or tr.q, gone
+    end
+    local last = RecentDays(itemID, 1)[1]
+    if last then
+        local gone = GoneBefore(itemID, FT.DayStart(last.day + 1))
+        return last.c, FT.DayStart(last.day) + 43200, gone and 0 or last.q, gone
+    end
+end
+
 function FT.Price(itemID)
     if not itemID then return nil end
     local l = latest[itemID]
     if l and l.p then return l.p, l.t, l.source, l.q, l.gone end
-    local tr = Today(itemID)
-    if tr then return tr.c, tr.m * 60 + EPOCH, "history", tr.q end
-    local recent = RecentDays(itemID, 1)
-    local last = recent[#recent]
-    if last then return last.c, FT.DayStart(last.day) + 43200, "history", last.q end
+    local dp, dt, dq, dgone = OfTheDays(itemID)
+    if dp then return dp, dt, "history", dq, dgone end
     if FT.S.useAuctionator and FT.Atr.Loaded() then
         local e = FT.Atr.Entry(itemID)
         if e and type(e.m) == "number" and e.m > 0 then
@@ -1141,6 +1166,9 @@ function H.PriceIn(house, itemID)
             if l.gone then return nil end
             return l.p, l.t, l.q
         end
+        local p, t, q, gone = OfTheDays(itemID)
+        if not p or gone then return nil end
+        return p, t, q
     end
     local tr = TodayIn(house, itemID)
     if tr then return tr.c, tr.m * 60 + EPOCH, tr.q end

@@ -64,9 +64,9 @@ function UI.Chart(parent)
 
     -- crosshair
     ch.cx = UI.Tex(ch.mouse, "OVERLAY", "muted", 0.45)
-    ch.cx:SetWidth(1)
+    UI.Thin(ch.cx, "w")
     ch.cy = UI.Tex(ch.mouse, "OVERLAY", "muted", 0.45)
-    ch.cy:SetHeight(1)
+    UI.Thin(ch.cy, "h")
     ch.cyTag = CreateFrame("Frame", nil, ch)
     ch.cyTag:SetFrameLevel(ch.mouse:GetFrameLevel() + 2)
     ch.cyTag:SetSize(AXIS_W - 2, 16)
@@ -198,6 +198,8 @@ function UI.Chart(parent)
         local function X(i) return (i - first + 0.5) * slot end
         self.X, self.Y = X, Y
 
+        local thick = UI.Thickness(self) -- of a line: whole pixels
+
         -- horizontal grid and price labels
         local step = NiceStep((hi - lo) / 4)
         local g = math.ceil(lo / step) * step
@@ -209,12 +211,13 @@ function UI.Chart(parent)
             t:ClearAllPoints()
             t:SetPoint("BOTTOMLEFT", self.plot, "BOTTOMLEFT", 0, y)
             t:SetPoint("BOTTOMRIGHT", self.plot, "BOTTOMRIGHT", 0, y)
-            t:SetHeight(1)
+            t:SetHeight(thick)
             t:Show()
             local fs = self.ylabels:Get()
             fs:ClearAllPoints()
             fs:SetPoint("LEFT", self.plot, "BOTTOMRIGHT", 6, y)
             fs:SetText(Fmt(d, g))
+            UI.Fit(fs, AXIS_W - 7)
             fs:Show()
             g = g + step
             guard = guard + 1
@@ -222,7 +225,8 @@ function UI.Chart(parent)
 
         -- vertical grid and time labels
         local every = math.max(1, math.floor(count / 6 + 0.5))
-        for i = first, last do
+        local room = math.huge -- up to the label on the right
+        for i = last, first, -1 do
             if (last - i) % every == 0 then
                 local x = X(i)
                 local t = self.grid:Get()
@@ -230,13 +234,17 @@ function UI.Chart(parent)
                 t:ClearAllPoints()
                 t:SetPoint("BOTTOMLEFT", self.plot, "BOTTOMLEFT", x, 0)
                 t:SetPoint("TOPLEFT", self.plot, "TOPLEFT", x, 0)
-                t:SetWidth(1)
+                t:SetWidth(thick)
                 t:Show()
                 local fs = self.tlabels:Get()
                 fs:ClearAllPoints()
-                fs:SetPoint("CENTER", self, "BOTTOMLEFT", x, TIME_H / 2)
                 fs:SetText(d.hourly and date("%H:%M", candles[i].t) or date("%d.%m", candles[i].t))
-                fs:Show()
+                -- (the first one within the chart; none over the next)
+                local half = fs:GetStringWidth() / 2
+                x = math.max(x, half + 2)
+                fs:SetPoint("CENTER", self, "BOTTOMLEFT", x, TIME_H / 2)
+                fs:SetShown(x + half + 3 <= room)
+                if fs:IsShown() then room = x - half end
             end
         end
 
@@ -250,7 +258,7 @@ function UI.Chart(parent)
             axis:ClearAllPoints()
             axis:SetPoint("BOTTOMLEFT", self.plot, "BOTTOMLEFT", 0, y0)
             axis:SetPoint("BOTTOMRIGHT", self.plot, "BOTTOMRIGHT", 0, y0)
-            axis:SetHeight(1)
+            axis:SetHeight(thick)
             axis:Show()
             if count == 1 then
                 local v = candles[first].c
@@ -339,14 +347,14 @@ function UI.Chart(parent)
                 wick:SetColorTexture(col[1], col[2], col[3], 1)
                 wick:ClearAllPoints()
                 wick:SetPoint("BOTTOMLEFT", self.plot, "BOTTOMLEFT", math.floor(x), Y(c.l))
-                wick:SetSize(1, math.max(1, Y(c.h) - Y(c.l)))
+                wick:SetSize(thick, math.max(thick, Y(c.h) - Y(c.l)))
                 wick:Show()
                 local top, bottom = Y(math.max(c.o, c.c)), Y(math.min(c.o, c.c))
                 local body = self.rects:Get()
                 body:SetColorTexture(col[1], col[2], col[3], 1)
                 body:ClearAllPoints()
                 body:SetPoint("BOTTOMLEFT", self.plot, "BOTTOMLEFT", math.floor(x) - (bw - 1) / 2, bottom)
-                body:SetSize(bw, math.max(1, top - bottom))
+                body:SetSize(bw, math.max(thick, top - bottom))
                 body:Show()
             end
         end
@@ -371,7 +379,7 @@ function UI.Chart(parent)
                 t:SetColorTexture(C.muted[1], C.muted[2], C.muted[3], 0.5)
                 t:ClearAllPoints()
                 t:SetPoint("BOTTOMLEFT", self.plot, "BOTTOMLEFT", x, y)
-                t:SetSize(math.min(2, W - x), 1)
+                t:SetSize(math.min(2, W - x), thick)
                 t:Show()
                 x = x + 5
             end
@@ -391,12 +399,13 @@ function UI.Chart(parent)
                 t:SetColorTexture(col[1], col[2], col[3], 0.7)
                 t:ClearAllPoints()
                 t:SetPoint("BOTTOMLEFT", self.plot, "BOTTOMLEFT", x, y)
-                t:SetSize(math.min(4, W - x), 1)
+                t:SetSize(math.min(4, W - x), thick)
                 t:Show()
                 x = x + 7
             end
             self.tag.bg:SetColorTexture(col[1], col[2], col[3], 1)
             self.tag.text:SetText(Fmt(d, lastC))
+            UI.Fit(self.tag.text, AXIS_W - 6)
             self.tag:ClearAllPoints()
             self.tag:SetPoint("LEFT", self.plot, "BOTTOMRIGHT", 1, y)
             self.tag:Show()
@@ -427,7 +436,7 @@ function UI.Chart(parent)
             t:ClearAllPoints()
             t:SetPoint("TOPLEFT", self.lower, "TOPLEFT", 0, 0)
             t:SetPoint("TOPRIGHT", self.lower, "TOPRIGHT", 0, 0)
-            t:SetHeight(1)
+            t:SetHeight(thick)
             t:Show()
             local base = signed and LH / 2 or 0
             local span = signed and (LH / 2 - 2) or (LH - 12)
@@ -544,6 +553,7 @@ function UI.Chart(parent)
             ch.cy:SetPoint("RIGHT", ch.plot, "BOTTOMRIGHT", 0, py)
             ch.cy:Show()
             ch.cyTag.text:SetText(Fmt(d, ch.lo + py / H * (ch.hi - ch.lo)))
+            UI.Fit(ch.cyTag.text, AXIS_W - 6)
             ch.cyTag:ClearAllPoints()
             ch.cyTag:SetPoint("LEFT", ch.plot, "BOTTOMRIGHT", 1, py)
             ch.cyTag:Show()
@@ -589,18 +599,25 @@ function UI.Chart(parent)
             self:GetScript("OnLeave")(self)
         end
     end)
-    -- the header line - the title, then the values under the mouse - in the chart's width: what doesn't fit is cut
-    -- ("..."), the averages go first
+    -- the header line - the title, then the values under the mouse - in the chart's width: the averages go first, then
+    -- the letters get smaller (not under 9), then the title is cut ("...") - the values never
     function ch:FitHead()
         local w = self:GetWidth()
         if not w or w <= 0 then return end
         local avail = w - 16
         self.title:SetWidth(0)
-        local tw = math.min(self.title:GetStringWidth(), avail)
-        if self.title:GetStringWidth() > avail then self.title:SetWidth(avail) end
-        local room = avail - tw - 10
         self.legend:SetWidth(0)
+        UI.Fit(self.title, 9999)
+        UI.Fit(self.legend, 9999)
+        local over = self.title:GetStringWidth() + 10 + self.legend:GetStringWidth() - avail
+        if over > 0 then
+            UI.Fit(self.title, self.title:GetStringWidth() - over, 9)
+            UI.Fit(self.legend, avail - self.title:GetStringWidth() - 10, 9)
+        end
         local lw = self.legend:GetStringWidth()
+        local tw = math.min(self.title:GetStringWidth(), math.max(1, avail - (lw > 0 and lw + 10 or 0)))
+        if self.title:GetStringWidth() > tw then self.title:SetWidth(tw) end
+        local room = avail - tw - 10
         local hasMA = (self.legendMA:GetText() or "") ~= ""
         local mw = hasMA and self.legendMA:GetStringWidth() or 0
         if lw + (hasMA and (14 + mw) or 0) <= room then
@@ -608,7 +625,6 @@ function UI.Chart(parent)
             return
         end
         self.legendMA:Hide()
-        if lw > room then self.legend:SetWidth(math.max(1, room)) end
     end
 
     ch:HookScript("OnSizeChanged", function(self)
